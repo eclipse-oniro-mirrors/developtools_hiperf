@@ -36,7 +36,7 @@ public:
 
     explicit ThreadManager(const std::vector<std::unique_ptr<SymbolsFile>>& symbolsFiles,
                            const RuntimeContext& runtimeContext);
-    ~ThreadManager();
+    ~ThreadManager() = default;
     VirtualThread& GetThread(pid_t pid, pid_t tid, const std::string& name = "");
     VirtualThread& CreateThread(pid_t pid, pid_t tid, const std::string& name = "");
     VirtualThread& UpdateThread(pid_t pid, pid_t tid, const std::string& name = "");
