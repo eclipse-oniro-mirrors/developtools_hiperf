@@ -65,6 +65,7 @@ static const std::string PERF_UNLOCKED_DEVICE_VALUE = "true";
 static const std::string UNLOCKED_DEVICE_PARAM = "ohos.boot.hvb.enable";
 static const std::string UNLOCKED_DEVICE_PARAM_GET = "";
 static const std::string UNLOCKED_DEVICE_VALUE = "orange";
+static const std::string SKIP_ENCRYPTED_CHECK_PARAM = "persist.hiperf.skip_encrypted_check";
 static const std::string HIVIEW_CMDLINE = "/system/bin/hiview";
 const std::string UID_TAG = "Uid:";
 #if defined(is_sandbox_mapping) && is_sandbox_mapping
@@ -992,6 +993,23 @@ bool GetDeveloperMode()
     return developerMode;
 #else
     return true;
+#endif
+}
+
+bool IsSkipEncryptedCheck()
+{
+#if defined(is_ohos) && is_ohos
+    static bool skip = [] {
+        if (!IsUnlockedDevice()) {
+            return false;
+        }
+        bool val = OHOS::system::GetBoolParameter(SKIP_ENCRYPTED_CHECK_PARAM, false);
+        HLOGD("IsSkipEncryptedCheck: skip is %d", val);
+        return val;
+    }();
+    return skip;
+#else
+    return false;
 #endif
 }
 

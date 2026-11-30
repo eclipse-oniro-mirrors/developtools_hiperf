@@ -15,3 +15,4 @@ hiviewdfx.hiperf.perf_cpu_time_max_percent=root:shell:0775
 hiviewdfx.hiperf.perf_event_mlock_kb=root:shell:0775
 security.perf_harden=root:shell:0775
 debug.hiperf.perf_unlock_device=root:shell:0775
+persist.hiperf.skip_encrypted_check=root:shell:0775

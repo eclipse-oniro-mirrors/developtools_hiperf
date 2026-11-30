@@ -411,6 +411,7 @@ const std::string GetUserType();
 const std::string GetEnableUnlockDevicePerfParam();
 const std::string GetDeviceType();
 bool GetDeveloperMode();
+bool IsSkipEncryptedCheck();
 bool IsArkJsFile(const std::string& filepath);
 bool IsJsvmV8File(const std::string& filepath);
 bool IsArkwebV8File(const std::string& filepath);

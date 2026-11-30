@@ -2476,6 +2476,18 @@ HWTEST_F(UtilitiesTest, IsUnlockedDevice_MatchParam, TestSize.Level2)
 }
 
 /**
+ * @tc.name: IsSkipEncryptedCheck_Call
+ * @tc.desc: Test IsSkipEncryptedCheck executes and returns consistent result
+ * @tc.type: FUNC
+ */
+HWTEST_F(UtilitiesTest, IsSkipEncryptedCheck_Call, TestSize.Level2)
+{
+    bool result1 = IsSkipEncryptedCheck();
+    bool result2 = IsSkipEncryptedCheck();
+    EXPECT_EQ(result1, result2);
+}
+
+/**
  * @tc.name: NeedAdaptHMBundlePath_NoBundlePath
  * @tc.desc: Test NeedAdaptHMBundlePath returns false when path has no bundle prefix
  * @tc.type: FUNC
