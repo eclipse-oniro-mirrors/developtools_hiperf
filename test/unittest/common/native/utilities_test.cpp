@@ -909,6 +909,24 @@ HWTEST_F(UtilitiesTest, IsArkJsFile, TestSize.Level2)
 }
 
 /**
+ * @tc.name: IsHapContainerFile
+ * @tc.desc:
+ * @tc.type: FUNC
+ */
+HWTEST_F(UtilitiesTest, IsHapContainerFile, TestSize.Level2)
+{
+    EXPECT_EQ(IsHapContainerFile("test.hap"), true);
+    EXPECT_EQ(IsHapContainerFile("test.hsp"), true);
+    EXPECT_EQ(IsHapContainerFile("test.hqf"), true);
+    EXPECT_EQ(IsHapContainerFile("/data/storage/el1/bundle/entry.hap"), true);
+    EXPECT_EQ(IsHapContainerFile("test.abc"), false);
+    EXPECT_EQ(IsHapContainerFile("test.zip"), false);
+    EXPECT_EQ(IsHapContainerFile("test.so"), false);
+    EXPECT_EQ(IsHapContainerFile("test.HAP"), false);
+    EXPECT_EQ(IsHapContainerFile(""), false);
+}
+
+/**
  * @tc.name: IsDirectoryExists
  * @tc.desc:
  * @tc.type: FUNC

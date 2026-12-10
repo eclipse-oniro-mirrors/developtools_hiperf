@@ -1143,6 +1143,12 @@ bool IsArkJsFile(const std::string& filepath)
             StringEndsWith(filepath, ".hqf"));
 }
 
+bool IsHapContainerFile(const std::string& filepath)
+{
+    return (StringEndsWith(filepath, ".hap") || StringEndsWith(filepath, ".hsp") ||
+            StringEndsWith(filepath, ".hqf"));
+}
+
 bool IsJsvmV8File(const std::string& filepath)
 {
     return (StringStartsWith(filepath, "[anon:JSVM_JIT"));

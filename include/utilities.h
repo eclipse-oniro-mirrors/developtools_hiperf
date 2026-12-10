@@ -413,6 +413,7 @@ const std::string GetDeviceType();
 bool GetDeveloperMode();
 bool IsSkipEncryptedCheck();
 bool IsArkJsFile(const std::string& filepath);
+bool IsHapContainerFile(const std::string& filepath);
 bool IsJsvmV8File(const std::string& filepath);
 bool IsArkwebV8File(const std::string& filepath);
 bool IsJitFile(const std::string& filepath);
