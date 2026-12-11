@@ -927,6 +927,28 @@ HWTEST_F(UtilitiesTest, IsHapContainerFile, TestSize.Level2)
 }
 
 /**
+ * @tc.name: IsHapContainerMapName
+ * @tc.desc: Test substring semantics incl. "pkg.hap!libs/.../libxx.so" and known false positives
+ * @tc.type: FUNC
+ */
+HWTEST_F(UtilitiesTest, IsHapContainerMapName, TestSize.Level2)
+{
+    EXPECT_EQ(IsHapContainerMapName("/data/storage/el1/bundle/entry.hap"), true);
+    EXPECT_EQ(IsHapContainerMapName("/proc/1/root/data/storage/el1/bundle/test.hsp"), true);
+    EXPECT_EQ(IsHapContainerMapName("patch.hqf"), true);
+    EXPECT_EQ(IsHapContainerMapName("pkg.hap!libs/arm64-v8a/libdemo.so"), true);
+    EXPECT_EQ(IsHapContainerMapName("pkg.hqf!libs/arm64-v8a/libdemo.so"), true);
+    // substring false positives: downstream suffix check rejects them, normal elf path is kept
+    EXPECT_EQ(IsHapContainerMapName("/data/app/el1/bundle/public/com.foo.hspdemo/libs/arm64/libx.so"), true);
+    EXPECT_EQ(IsHapContainerMapName("xxx.hap.bak"), true);
+    EXPECT_EQ(IsHapContainerMapName("libdemo.so"), false);
+    EXPECT_EQ(IsHapContainerMapName("entry.abc"), false);
+    EXPECT_EQ(IsHapContainerMapName("bundle.zip"), false);
+    EXPECT_EQ(IsHapContainerMapName(""), false);
+    EXPECT_EQ(IsHapContainerMapName(nullptr), false);
+}
+
+/**
  * @tc.name: IsDirectoryExists
  * @tc.desc:
  * @tc.type: FUNC

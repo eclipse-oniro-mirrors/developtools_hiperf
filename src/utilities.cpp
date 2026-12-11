@@ -1136,17 +1136,24 @@ bool NeedAdaptHMBundlePath(std::string& filename, const std::string& threadname)
 
 bool IsArkJsFile(const std::string& filepath)
 {
-    return (StringEndsWith(filepath, ".hap") ||
+    return (IsHapContainerFile(filepath) ||
             StringStartsWith(filepath, "[anon:ArkTS Code") ||
-            StringEndsWith(filepath, ".hsp") ||
-            StringEndsWith(filepath, ".abc") ||
-            StringEndsWith(filepath, ".hqf"));
+            StringEndsWith(filepath, ".abc"));
 }
 
 bool IsHapContainerFile(const std::string& filepath)
 {
     return (StringEndsWith(filepath, ".hap") || StringEndsWith(filepath, ".hsp") ||
             StringEndsWith(filepath, ".hqf"));
+}
+
+bool IsHapContainerMapName(const char* name)
+{
+    if (name == nullptr) {
+        return false;
+    }
+    return (strstr(name, ".hap") != nullptr || strstr(name, ".hsp") != nullptr ||
+            strstr(name, ".hqf") != nullptr);
 }
 
 bool IsJsvmV8File(const std::string& filepath)

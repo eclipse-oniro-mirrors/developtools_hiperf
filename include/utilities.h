@@ -412,8 +412,12 @@ const std::string GetEnableUnlockDevicePerfParam();
 const std::string GetDeviceType();
 bool GetDeveloperMode();
 bool IsSkipEncryptedCheck();
+// ark js file = IsHapContainerFile() + "[anon:ArkTS Code" prefix + ".abc" suffix
 bool IsArkJsFile(const std::string& filepath);
+// path is a hap-series package container file (.hap/.hsp/.hqf suffix)
 bool IsHapContainerFile(const std::string& filepath);
+// map name refers to a hap-series container, also "pkg.hap!libs/.../libxx.so" (substring)
+bool IsHapContainerMapName(const char* name);
 bool IsJsvmV8File(const std::string& filepath);
 bool IsArkwebV8File(const std::string& filepath);
 bool IsJitFile(const std::string& filepath);

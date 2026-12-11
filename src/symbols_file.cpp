@@ -203,7 +203,7 @@ public:
     {
         symbolsLoaded_ = true;
         std::string findPath = FindSymbolFile(symbolsFileSearchPaths_, symbolFilePath);
-        if (findPath.empty() && elfFile_ == nullptr) { // elf not compressed in hap has been initialized before
+        if (findPath.empty() && elfFile_ == nullptr) { // elf not compressed in container has been initialized before
             HLOGW("elf found failed (belong to %s)", filePath_.c_str());
             return false;
         }
@@ -259,10 +259,14 @@ protected:
                     HLOGW("map is not exec, no need parse elf.");
                     return false;
                 }
+                if (map->prevMap == nullptr) {
+                    HLOGW("map prevMap should not be nullptr.");
+                    return false;
+                }
                 CompressHapElfFactory elfFactory(elfPath, map->prevMap);
                 elfFile_ = elfFactory.Create();
                 map->offset -= map->prevMap->offset;
-                HLOGD("try create elf from hap");
+                HLOGD("try create elf from container");
             } else {
                 RegularElfFactory elfFactory(elfPath);
                 elfFile_ = elfFactory.Create();
@@ -290,10 +294,10 @@ protected:
             return false;
         }
         HLOGD("loaded elf %s", elfPath.c_str());
-        // update path for so in hap
+        // update path for so in container
         if (IsHapContainerFile(elfPath)) {
             filePath_ = elfPath + "!" + elfFile_->GetElfName();
-            HLOGD("update path for so in hap %s.", filePath_.c_str());
+            HLOGD("update path for so in container %s.", filePath_.c_str());
             if (map == nullptr) {
                 HLOGW("map should not be nullptr.");
                 return false;
@@ -484,6 +488,10 @@ private:
             if (IsHapContainerFile(elfPath) && StringStartsWith(elfPath, "/proc") && map != nullptr) {
                 if (!map->IsMapExec()) {
                     HLOGW("map is not exec, no need parse elf.");
+                    return false;
+                }
+                if (map->prevMap == nullptr) {
+                    HLOGW("map prevMap should not be nullptr.");
                     return false;
                 }
                 CompressHapElfFactory elfFactory(elfPath, map->prevMap);
