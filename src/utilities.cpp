@@ -1152,8 +1152,13 @@ bool IsHapContainerMapName(const char* name)
     if (name == nullptr) {
         return false;
     }
-    return (strstr(name, ".hap") != nullptr || strstr(name, ".hsp") != nullptr ||
-            strstr(name, ".hqf") != nullptr);
+    constexpr size_t suffixLen = sizeof(".hap") - 1; // ".hsp" and ".hqf" have the same length
+    size_t nameLen = strlen(name);
+    if (nameLen < suffixLen) {
+        return false;
+    }
+    const char* suffix = name + nameLen - suffixLen;
+    return (strcmp(suffix, ".hap") == 0 || strcmp(suffix, ".hsp") == 0 || strcmp(suffix, ".hqf") == 0);
 }
 
 bool IsJsvmV8File(const std::string& filepath)

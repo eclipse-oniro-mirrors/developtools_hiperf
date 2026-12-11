@@ -416,7 +416,7 @@ bool IsSkipEncryptedCheck();
 bool IsArkJsFile(const std::string& filepath);
 // path is a hap-series package container file (.hap/.hsp/.hqf suffix)
 bool IsHapContainerFile(const std::string& filepath);
-// map name refers to a hap-series container, also "pkg.hap!libs/.../libxx.so" (substring)
+// map name is a container path: same suffix rule as IsHapContainerFile, without string allocation
 bool IsHapContainerMapName(const char* name);
 bool IsJsvmV8File(const std::string& filepath);
 bool IsArkwebV8File(const std::string& filepath);
