@@ -35,13 +35,6 @@ ThreadManager::ThreadManager(const std::vector<std::unique_ptr<SymbolsFile>>& sy
 {
 }
 
-ThreadManager::~ThreadManager()
-{
-    if (savedCmdLines_.is_open()) {
-        savedCmdLines_.close();
-    }
-}
-
 std::string ThreadManager::ReadFromSavedCmdLines(const pid_t tid)
 {
     if (!savedCmdLines_.is_open()) {
@@ -50,7 +43,6 @@ std::string ThreadManager::ReadFromSavedCmdLines(const pid_t tid)
     if (!savedCmdLines_.is_open()) {
         return EMPTY_STRING;
     }
-    savedCmdLines_.seekg(0, std::ios::beg);
     std::string line;
     std::string threadid = std::to_string(tid);
     while (getline(savedCmdLines_, line)) {
@@ -58,14 +50,17 @@ std::string ThreadManager::ReadFromSavedCmdLines(const pid_t tid)
             constexpr size_t sizeLimit {2};
             std::vector<std::string> linesToken = StringSplit(line, " ");
             if (linesToken.size() < sizeLimit) {
+                savedCmdLines_.close();
                 return EMPTY_STRING;
             }
             if (threadid != linesToken[0]) {
                 continue;
             }
+            savedCmdLines_.close();
             return linesToken[1];
         }
     }
+    savedCmdLines_.close();
     return EMPTY_STRING;
 }
 
@@ -185,9 +180,6 @@ bool ThreadManager::IsKernelThread(const pid_t pid) const
 void ThreadManager::Clear()
 {
     userSpaceThreadMap_.clear();
-    if (savedCmdLines_.is_open()) {
-        savedCmdLines_.close();
-    }
 }
 
 } // namespace HiPerf
