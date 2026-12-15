@@ -268,7 +268,8 @@ void RecordProcessor::UpdateSandBoxThreadMaps(std::unique_ptr<SymbolsFile>& symF
             std::make_unique<PerfRecordMmap2>(recordMmap2.InKernel(), recordMmap2.data_.pid, recordMmap2.data_.tid,
                                               recordMmap2.data_.addr,
                                               recordMmap2.data_.len,
-                                              recordMmap2.data_.pgoff - prevMap->offset, // minus load offset of container
+                                              // minus load offset of container
+                                              recordMmap2.data_.pgoff - prevMap->offset,
                                               0, 0, 0, recordMmap2.data_.prot, 0, curMap->name);
         mapManager_.UpdateThreadMaps(recordMmap2.data_.pid, recordMmap2.data_.tid, curMap->name,
                                      recordMmap2.data_.addr, recordMmap2.data_.len,
