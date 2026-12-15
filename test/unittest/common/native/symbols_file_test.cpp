@@ -1257,6 +1257,8 @@ HWTEST_F(SymbolsFileTest, HapFileParseArkFileInfoWithAbc, TestSize.Level1)
     EXPECT_EQ(symbol.fileVaddr_, 0u);
 }
 
+// the IsHapAbc logic is compiled only for ohos targets, keep the test device only
+#if defined(is_ohos) && is_ohos
 /**
  * @tc.name: HapFileIsAbcExcludesExecMap
  * @tc.desc: Test exec map of hap-series container is native library, not abc
@@ -1288,6 +1290,7 @@ HWTEST_F(SymbolsFileTest, HapFileIsAbcExcludesExecMap, TestSize.Level1)
     }
     SymbolsFile::onRecording_ = previousRecording;
 }
+#endif
 
 /**
  * @tc.name: HapFileLoadDebugInfoWithoutPrevMap
