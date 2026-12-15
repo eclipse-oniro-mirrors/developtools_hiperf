@@ -1320,6 +1320,51 @@ HWTEST_F(SymbolsFileTest, HapFileLoadDebugInfoWithoutPrevMap, TestSize.Level1)
 }
 
 /**
+ * @tc.name: HapContainerElfLoad
+ * @tc.desc: Load the embedded elf and its symbols from real .hap/.hsp/.hqf containers
+ * @tc.type: FUNC
+ */
+HWTEST_F(SymbolsFileTest, HapContainerElfLoad, TestSize.Level1)
+{
+    // offset and size of the embedded elf, written by generate_hap_containers.py
+    std::ifstream metaFile(PATH_RESOURCE_TEST_DATA + "data/storage/demo.meta");
+    ASSERT_TRUE(metaFile.is_open()) << "run generate_hap_containers.py to create test data";
+    uint64_t embeddedOffset = 0;
+    uint64_t embeddedSize = 0;
+    metaFile >> embeddedOffset >> embeddedSize;
+    ASSERT_GT(embeddedSize, static_cast<uint64_t>(0));
+
+    const bool previousRecording = SymbolsFile::onRecording_;
+    SymbolsFile::onRecording_ = true;
+    const std::string containerNames[] = {"demo.hap", "demo.hsp", "demo.hqf"};
+    for (const auto &name : containerNames) {
+        // the /proc prefix is required by CreateElfFile, and the "data/storage"
+        // path segment is required by CompressHapElfFactory (SANDBOX_FILE_PATH_PREFIX)
+        const std::string containerPath =
+            "/proc/self/cwd/" + PATH_RESOURCE_TEST_DATA + "data/storage/" + name;
+        auto symbolsFile = SymbolsFile::CreateSymbolsFile(containerPath, getpid());
+        ASSERT_NE(symbolsFile, nullptr);
+
+        auto prevMap = std::make_shared<DfxMap>(0x1000, 0x1000 + embeddedSize,
+                                                embeddedOffset, PROT_READ, containerPath);
+        auto execMap = std::make_shared<DfxMap>(0x2000, 0x3000,
+                                                embeddedOffset + 0x1000, PROT_EXEC, containerPath);
+        execMap->prevMap = prevMap;
+        symbolsFile->SetMapsInfo(execMap);
+
+        ASSERT_TRUE(symbolsFile->LoadDebugInfo(execMap, "")) << "load debug info from " << name;
+        // the path is rewritten to the "container!elf" form for both maps
+        EXPECT_NE(symbolsFile->filePath_.find("!"), std::string::npos);
+        EXPECT_EQ(execMap->name, symbolsFile->filePath_);
+        EXPECT_EQ(prevMap->name, symbolsFile->filePath_);
+
+        EXPECT_TRUE(symbolsFile->LoadSymbols(execMap, "")) << "load symbols from " << name;
+        EXPECT_GT(symbolsFile->GetSymbols().size(), static_cast<size_t>(0)) << name;
+    }
+    SymbolsFile::onRecording_ = previousRecording;
+}
+
+/**
  * @tc.name: HapFileParseArkFrameInfoWithOtherFile
  * @tc.desc: Test GetSymbolWithPcAndMap for other files using ParseArkFrameInfo path
  * @tc.type: FUNC

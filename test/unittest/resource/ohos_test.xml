@@ -51,6 +51,12 @@
             <option name="push" value="testdata/symbols_file_test_elf32 -> /data/test/resource/testdata/" src="res"/>
             <option name="push" value="testdata/symbols_file_test_elf64 -> /data/test/resource/testdata/" src="res"/>
 
+            <!--hap-series containers for HapContainerElfLoad (see generate_hap_containers.py)-->
+            <option name="push" value="testdata/data/storage/demo.hap -> /data/test/resource/testdata/data/storage/" src="res"/>
+            <option name="push" value="testdata/data/storage/demo.hsp -> /data/test/resource/testdata/data/storage/" src="res"/>
+            <option name="push" value="testdata/data/storage/demo.hqf -> /data/test/resource/testdata/data/storage/" src="res"/>
+            <option name="push" value="testdata/data/storage/demo.meta -> /data/test/resource/testdata/data/storage/" src="res"/>
+
             <!--dwarf-->
             <option name="push" value="testdata/dwarf/user_regs.dump -> /data/test/resource/testdata/dwarf/" src="res"/>
             <option name="push" value="testdata/dwarf/user_data.dump -> /data/test/resource/testdata/dwarf/" src="res"/>
