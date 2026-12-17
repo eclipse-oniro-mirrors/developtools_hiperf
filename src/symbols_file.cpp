@@ -1135,8 +1135,7 @@ public:
         CHECK_TRUE(!IsHapContainerFile(filePath_) || !map_->IsMapExec(), false, 1,
                    "map is exec not abc file , the symbol file is:%s", map_->name.c_str());
 
-        if (StringEndsWith(filePath_, ".hap") || StringEndsWith(filePath_, ".hsp") ||
-            StringEndsWith(filePath_, ".hqf") || StringEndsWith(filePath_, ".abc")) {
+        if (IsHapContainerFile(filePath_) || StringEndsWith(filePath_, ".abc")) {
             isHapAbc_ = true;
         } else {
             loadOffSet_ = map_->offset;
@@ -1205,8 +1204,7 @@ public:
                                uintptr_t extractor)
     {
         JsFunction jsFunc;
-        if (StringEndsWith(map->name, ".hap") || StringEndsWith(map->name, ".hsp") ||
-            StringEndsWith(map->name, ".hqf") || StringEndsWith(map->name, ".abc")) {
+        if (IsHapContainerFile(map->name) || StringEndsWith(map->name, ".abc")) {
             constexpr uint64_t ARK_PC_OFFSET = 4;
             const uint64_t arkIp = isCallStackFp_ ? ip + ARK_PC_OFFSET : ip;
             HLOGD("ParseArkFileInfo ip:0x%" PRIx64 " arkIp:0x%" PRIx64 " begin:0x%" PRIx64
