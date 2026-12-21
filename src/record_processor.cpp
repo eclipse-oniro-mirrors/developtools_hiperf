@@ -91,10 +91,10 @@ void RecordProcessor::UpdateProcessSymbols(VirtualThread& thread, const pid_t pi
     }
     std::shared_ptr<DfxMap> prevMap = nullptr;
     for (auto& map : thread.GetMaps()) {
-        // so in hap is load before start perf record
+        // so in container is load before start perf record
         // dynamic load library should be treat in the same way
         bool updateNormalSymbol = true;
-        if (map->name.find(".hap") != std::string::npos && (map->prots & PROT_EXEC)) {
+        if (IsHapContainerMapName(map->name.c_str()) && (map->prots & PROT_EXEC)) {
             map->prevMap = prevMap;
             updateNormalSymbol = !UpdateHapSymbols(map);
             HLOGD("UpdateHapSymbols");
@@ -117,15 +117,15 @@ bool RecordProcessor::UpdateHapSymbols(const std::shared_ptr<DfxMap>& map)
     if (map == nullptr) {
         return false;
     }
-    HLOGV("hap name:%s", map->name.c_str());
+    HLOGV("container name:%s", map->name.c_str());
     // found it by name
     auto symbolsFile = SymbolsFile::CreateSymbolsFile(map->name);
     CHECK_TRUE(symbolsFile != nullptr, false, 1,
-               "Failed to load CreateSymbolsFile for exec section in hap(%s)", map->name.c_str());
+               "Failed to load CreateSymbolsFile for exec section in container(%s)", map->name.c_str());
     symbolsFile->SetMapsInfo(map);
     // update maps name if load debuginfo successfully
     CHECK_TRUE(symbolsFile->LoadDebugInfo(map), false, 1,
-               "Failed to load debuginfo for exec section in hap(%s)", map->name.c_str());
+               "Failed to load debuginfo for exec section in container(%s)", map->name.c_str());
 
     if (!loadSymbolsWhenNeeded_) {
         symbolsFile->LoadSymbols(map);
@@ -238,7 +238,7 @@ void RecordProcessor::UpdateSandBoxThreadMaps(std::unique_ptr<SymbolsFile>& symF
                                               std::shared_ptr<DfxMap>& prevMap,
                                               PerfRecordMmap2& recordMmap2)
 {
-    if (strstr(recordMmap2.data_.filename, ".hap") == nullptr) {
+    if (!IsHapContainerMapName(recordMmap2.data_.filename)) {
         auto elfLoadInfoMap = symFile->GetPtLoads();
         u64 begin = recordMmap2.data_.addr - elfLoadInfoMap[0].mmapLen;
         u64 len = elfLoadInfoMap[0].mmapLen;
@@ -252,6 +252,10 @@ void RecordProcessor::UpdateSandBoxThreadMaps(std::unique_ptr<SymbolsFile>& symF
                                      mmap2FirstSeg->data_.addr, mmap2FirstSeg->data_.len, mmap2FirstSeg->data_.pgoff);
         recordCallBack_(*mmap2FirstSeg);
     } else {
+        if (prevMap == nullptr || curMap == nullptr) {
+            HLOGW("container mmap without previous segment, skip split: %s", recordMmap2.data_.filename);
+            return;
+        }
         auto elfLoadInfoMap = symFile->GetPtLoads();
         u64 begin = recordMmap2.data_.addr - elfLoadInfoMap[0].mmapLen;
         u64 len = elfLoadInfoMap[0].mmapLen;
@@ -268,7 +272,8 @@ void RecordProcessor::UpdateSandBoxThreadMaps(std::unique_ptr<SymbolsFile>& symF
             std::make_unique<PerfRecordMmap2>(recordMmap2.InKernel(), recordMmap2.data_.pid, recordMmap2.data_.tid,
                                               recordMmap2.data_.addr,
                                               recordMmap2.data_.len,
-                                              recordMmap2.data_.pgoff - prevMap->offset, // minus load offset of hap
+                                              // minus load offset of container
+                                              recordMmap2.data_.pgoff - prevMap->offset,
                                               0, 0, 0, recordMmap2.data_.prot, 0, curMap->name);
         mapManager_.UpdateThreadMaps(recordMmap2.data_.pid, recordMmap2.data_.tid, curMap->name,
                                      recordMmap2.data_.addr, recordMmap2.data_.len,
@@ -288,7 +293,7 @@ bool RecordProcessor::CheckValidSandBoxMmap(PerfRecordMmap2& recordMmap2)
         CHECK_TRUE(symFile != nullptr, false, 1, "CheckValidSandBoxMmap Failed to create symbolFile!");
 
         std::shared_ptr<DfxMap> curMap;
-        if (strstr(recordMmap2.data_.filename, ".hap") != nullptr) {
+        if (IsHapContainerMapName(recordMmap2.data_.filename)) {
             curMap = std::make_shared<DfxMap>(
                 recordMmap2.data_.addr,
                 recordMmap2.data_.addr + recordMmap2.data_.len,
@@ -312,7 +317,7 @@ bool RecordProcessor::CheckValidSandBoxMmap(PerfRecordMmap2& recordMmap2)
         recordMmap2.discard_ = true;
     }
 
-    if (strstr(recordMmap2.data_.filename, ".hap") != nullptr) {
+    if (IsHapContainerMapName(recordMmap2.data_.filename)) {
         prevMap = std::make_shared<DfxMap>(
             recordMmap2.data_.addr,
             recordMmap2.data_.addr + recordMmap2.data_.len,

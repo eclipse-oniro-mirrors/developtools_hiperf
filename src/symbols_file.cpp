@@ -203,7 +203,7 @@ public:
     {
         symbolsLoaded_ = true;
         std::string findPath = FindSymbolFile(symbolsFileSearchPaths_, symbolFilePath);
-        if (findPath.empty() && elfFile_ == nullptr) { // elf not compressed in hap has been initialized before
+        if (findPath.empty() && elfFile_ == nullptr) { // elf not compressed in container has been initialized before
             HLOGW("elf found failed (belong to %s)", filePath_.c_str());
             return false;
         }
@@ -250,7 +250,7 @@ protected:
     bool CreateElfFile(std::shared_ptr<DfxMap> map, std::string &elfPath)
     {
         if (elfFile_ == nullptr) {
-            if (StringEndsWith(elfPath, ".hap") && StringStartsWith(elfPath, "/proc")) {
+            if (IsHapContainerFile(elfPath) && StringStartsWith(elfPath, "/proc")) {
                 if (map == nullptr) {
                     HLOGW("map should not be nullptr.");
                     return false;
@@ -259,10 +259,14 @@ protected:
                     HLOGW("map is not exec, no need parse elf.");
                     return false;
                 }
+                if (map->prevMap == nullptr) {
+                    HLOGW("map prevMap should not be nullptr.");
+                    return false;
+                }
                 CompressHapElfFactory elfFactory(elfPath, map->prevMap);
                 elfFile_ = elfFactory.Create();
                 map->offset -= map->prevMap->offset;
-                HLOGD("try create elf from hap");
+                HLOGD("try create elf from container");
             } else {
                 RegularElfFactory elfFactory(elfPath);
                 elfFile_ = elfFactory.Create();
@@ -290,10 +294,10 @@ protected:
             return false;
         }
         HLOGD("loaded elf %s", elfPath.c_str());
-        // update path for so in hap
-        if (StringEndsWith(elfPath, ".hap")) {
+        // update path for so in container
+        if (IsHapContainerFile(elfPath)) {
             filePath_ = elfPath + "!" + elfFile_->GetElfName();
-            HLOGD("update path for so in hap %s.", filePath_.c_str());
+            HLOGD("update path for so in container %s.", filePath_.c_str());
             if (map == nullptr) {
                 HLOGW("map should not be nullptr.");
                 return false;
@@ -481,9 +485,13 @@ private:
         const auto startTime = steady_clock::now();
 #endif
         if (elfFile_ == nullptr) {
-            if (StringEndsWith(elfPath, ".hap") && StringStartsWith(elfPath, "/proc") && map != nullptr) {
+            if (IsHapContainerFile(elfPath) && StringStartsWith(elfPath, "/proc") && map != nullptr) {
                 if (!map->IsMapExec()) {
                     HLOGW("map is not exec, no need parse elf.");
+                    return false;
+                }
+                if (map->prevMap == nullptr) {
+                    HLOGW("map prevMap should not be nullptr.");
                     return false;
                 }
                 CompressHapElfFactory elfFactory(elfPath, map->prevMap);
@@ -1124,11 +1132,10 @@ public:
             return false;
         }
 
-        CHECK_TRUE(!StringEndsWith(filePath_, ".hap") || !map_->IsMapExec(), false, 1,
+        CHECK_TRUE(!IsHapContainerFile(filePath_) || !map_->IsMapExec(), false, 1,
                    "map is exec not abc file , the symbol file is:%s", map_->name.c_str());
 
-        if (StringEndsWith(filePath_, ".hap") || StringEndsWith(filePath_, ".hsp") ||
-            StringEndsWith(filePath_, ".hqf") || StringEndsWith(filePath_, ".abc")) {
+        if (IsHapContainerFile(filePath_) || StringEndsWith(filePath_, ".abc")) {
             isHapAbc_ = true;
         } else {
             loadOffSet_ = map_->offset;
@@ -1197,8 +1204,7 @@ public:
                                uintptr_t extractor)
     {
         JsFunction jsFunc;
-        if (StringEndsWith(map->name, ".hap") || StringEndsWith(map->name, ".hsp") ||
-            StringEndsWith(map->name, ".hqf") || StringEndsWith(map->name, ".abc")) {
+        if (IsHapContainerFile(map->name) || StringEndsWith(map->name, ".abc")) {
             constexpr uint64_t ARK_PC_OFFSET = 4;
             const uint64_t arkIp = isCallStackFp_ ? ip + ARK_PC_OFFSET : ip;
             HLOGD("ParseArkFileInfo ip:0x%" PRIx64 " arkIp:0x%" PRIx64 " begin:0x%" PRIx64

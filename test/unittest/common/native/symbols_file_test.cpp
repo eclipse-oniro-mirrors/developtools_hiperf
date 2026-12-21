@@ -18,6 +18,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include <hilog/log.h>
+#include <fstream>
 #include <random>
 #include <unistd.h>
 #include "unwinder_config.h"
@@ -1254,6 +1255,71 @@ HWTEST_F(SymbolsFileTest, HapFileParseArkFileInfoWithAbc, TestSize.Level1)
     // Test GetSymbolWithPcAndMap with .abc suffix - should use ParseArkFileInfo branch
     auto symbol = symbolsFile->GetSymbolWithPcAndMap(ip, map);
     EXPECT_EQ(symbol.fileVaddr_, 0u);
+}
+
+// the IsHapAbc logic is compiled only for ohos targets, keep the test device only
+#if defined(is_ohos) && is_ohos
+/**
+ * @tc.name: HapFileIsAbcExcludesExecMap
+ * @tc.desc: Test exec map of hap-series container is native library, not abc
+ * @tc.type: FUNC
+ */
+HWTEST_F(SymbolsFileTest, HapFileIsAbcExcludesExecMap, TestSize.Level1)
+{
+    const bool previousRecording = SymbolsFile::onRecording_;
+    SymbolsFile::onRecording_ = true;
+    const std::string filenames[] = {"/data/storage/test.hap", "/data/storage/test.hsp",
+                                     "/data/storage/test.hqf"};
+    for (const auto& filename : filenames) {
+        auto execSymbols = SymbolsFile::CreateSymbolsFile(SYMBOL_HAP_FILE, filename, getpid());
+        ASSERT_NE(execSymbols, nullptr);
+        auto execMap = std::make_shared<DfxMap>(0x1000, 0x2000, 0, PROT_EXEC, filename);
+        execSymbols->SetMapsInfo(execMap);
+        // real order: LoadDebugInfo caches the IsHapAbc verdict, LoadSymbols consumes it
+        execSymbols->LoadDebugInfo(execMap, "");
+        execSymbols->LoadSymbols(execMap, "");
+        EXPECT_FALSE(execSymbols->IsAbc()) << "exec map of " << filename << " should not be abc";
+
+        auto dataSymbols = SymbolsFile::CreateSymbolsFile(SYMBOL_HAP_FILE, filename, getpid());
+        ASSERT_NE(dataSymbols, nullptr);
+        auto dataMap = std::make_shared<DfxMap>(0x1000, 0x2000, 0, PROT_READ, filename);
+        dataSymbols->SetMapsInfo(dataMap);
+        dataSymbols->LoadDebugInfo(dataMap, "");
+        dataSymbols->LoadSymbols(dataMap, "");
+        EXPECT_TRUE(dataSymbols->IsAbc()) << "read-only map of " << filename << " should be abc";
+    }
+    SymbolsFile::onRecording_ = previousRecording;
+}
+#endif
+
+/**
+ * @tc.name: HapFileLoadDebugInfoWithoutPrevMap
+ * @tc.desc: Test container elf load without previous map fails gracefully
+ * @tc.type: FUNC
+ */
+HWTEST_F(SymbolsFileTest, HapFileLoadDebugInfoWithoutPrevMap, TestSize.Level1)
+{
+    // FindSymbolFile needs a readable file behind a /proc prefixed container path
+    const std::string realPath = "/data/local/tmp/hiperf_guard_test.hsp";
+    const std::string procPath = "/proc/self/root/data/local/tmp/hiperf_guard_test.hsp";
+    std::ofstream file(realPath);
+    if (!file.good()) {
+        GTEST_LOG_(WARNING) << realPath << " is not writable, skip test";
+        return;
+    }
+    file << "dummy"; // content is irrelevant, the guard fires before elf parsing
+    file.close();
+
+    const bool previousRecording = SymbolsFile::onRecording_;
+    SymbolsFile::onRecording_ = true;
+    auto symbolsFile = SymbolsFile::CreateSymbolsFile(SYMBOL_ELF_FILE, realPath, getpid());
+    ASSERT_NE(symbolsFile, nullptr);
+    auto map = std::make_shared<DfxMap>(0x1000, 0x2000, 0x1000, PROT_EXEC, realPath);
+    map->prevMap = nullptr;
+    symbolsFile->SetMapsInfo(map);
+    EXPECT_FALSE(symbolsFile->LoadDebugInfo(map, procPath));
+    SymbolsFile::onRecording_ = previousRecording;
+    unlink(realPath.c_str());
 }
 
 /**
