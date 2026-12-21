@@ -252,6 +252,10 @@ void RecordProcessor::UpdateSandBoxThreadMaps(std::unique_ptr<SymbolsFile>& symF
                                      mmap2FirstSeg->data_.addr, mmap2FirstSeg->data_.len, mmap2FirstSeg->data_.pgoff);
         recordCallBack_(*mmap2FirstSeg);
     } else {
+        if (prevMap == nullptr || curMap == nullptr) {
+            HLOGW("container mmap without previous segment, skip split: %s", recordMmap2.data_.filename);
+            return;
+        }
         auto elfLoadInfoMap = symFile->GetPtLoads();
         u64 begin = recordMmap2.data_.addr - elfLoadInfoMap[0].mmapLen;
         u64 len = elfLoadInfoMap[0].mmapLen;
