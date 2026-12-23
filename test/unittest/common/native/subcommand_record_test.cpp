@@ -1683,6 +1683,8 @@ HWTEST_F(SubCommandRecordTest, ChecKernel, TestSize.Level1)
     }
 }
 
+// x86_64 emulator environment limitation, isolate with is_emulator.
+#if !is_emulator
 /**
  * @tc.name: RecordAndReport
  * @tc.desc: Test record and report
@@ -1700,6 +1702,7 @@ HWTEST_F(SubCommandRecordTest, RecordAndReport, TestSize.Level1)
               true);
     EXPECT_TRUE(CheckJsonReport("/data/local/tmp/perf.json", ""));
 }
+#endif
 
 /**
  * @tc.name: GetInstance
@@ -2141,6 +2144,8 @@ HWTEST_F(SubCommandRecordTest, TestOnSubCommand_control01, TestSize.Level1)
               true);
 }
 
+// x86_64 emulator environment limitation, isolate with is_emulator.
+#if !is_emulator
 /**
  * @tc.name: TestOnSubCommand_control_app
  * @tc.desc: prepare, start, stop with app
@@ -2165,6 +2170,7 @@ HWTEST_F(SubCommandRecordTest, TestOnSubCommand_control_app, TestSize.Level1)
               true);
     EXPECT_TRUE(CheckJsonReport("/data/local/tmp/perf.json", ""));
 }
+#endif
 
 /**
  * @tc.name: TestOnSubCommand_control02
