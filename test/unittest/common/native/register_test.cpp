@@ -80,6 +80,8 @@ HWTEST_F(RegisterTest, RegisterGetIP, TestSize.Level1)
     EXPECT_EQ(RegisterGetIP(ArchType::ARCH_UNKNOWN), std::numeric_limits<size_t>::max());
 }
 
+// x86_64 emulator environment limitation, isolate with is_emulator.
+#if !is_emulator
 /**
  * @tc.name: RegisterGetSP
  * @tc.desc:
@@ -95,6 +97,7 @@ HWTEST_F(RegisterTest, RegisterGetSP, TestSize.Level1)
     EXPECT_EQ(RegisterGetSP(ArchType::ARCH_ARM64), PERF_REG_ARM64_SP);
 #endif
 }
+#endif
 
 /**
  * @tc.name: RegisterGetValue

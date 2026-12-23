@@ -600,6 +600,8 @@ HWTEST_F(CallStackTest, ExpendCallStackABABAB, TestSize.Level1)
     ASSERT_EQ(callStack.ExpandCallStack(0, stack4), 5u);
 }
 
+// x86_64 emulator environment limitation, isolate with is_emulator.
+#if !is_emulator
 /**
  * @tc.name: UnwindCallStack
  * @tc.desc:
@@ -636,6 +638,7 @@ HWTEST_F(CallStackTest, UnwindCallStack, TestSize.Level1)
     }
 #endif
 }
+#endif
 
 /**
  * @tc.name: ClearCache

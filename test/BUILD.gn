@@ -125,6 +125,7 @@ ohos_unittest("hiperf_unittest") {
     "SUPPORT_PERF_EVENT",
     "HIPERF_UNITTEST",
     "CONFIG_HAS_CCM",
+    "is_emulator=${is_emulator}",
   ]
 
   if (hiperf_sandbox_log_path_mapping) {

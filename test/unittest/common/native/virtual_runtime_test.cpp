@@ -355,6 +355,8 @@ HWTEST_F(VirtualRuntimeTest, UpdateFromPerfData, TestSize.Level1)
     ASSERT_EQ(runtime_->GetSymbolsFiles().front()->GetSymbols().size(), 2u);
 }
 
+// x86_64 emulator environment limitation, isolate with is_emulator.
+#if !is_emulator
 /**
  * @tc.name: UnwindFromRecord
  * @tc.desc:
@@ -397,6 +399,7 @@ HWTEST_F(VirtualRuntimeTest, UnwindFromRecord, TestSize.Level0)
                      sample.callFrames_[i].funcName.data());
     }
 }
+#endif
 
 /**
  * @tc.name: Update
