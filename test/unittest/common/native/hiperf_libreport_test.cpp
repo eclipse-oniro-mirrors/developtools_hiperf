@@ -339,6 +339,16 @@ HWTEST_F(HiperfLibReportTest, Test_Dump_IllegalPath, TestSize.Level3)
     EXPECT_NE(::Dump(ILLEGAL_PATH), 0);
 }
 
+/**
+ * @tc.name: Test_Dump_Nullptr
+ * @tc.desc: Test Dump with null arguments
+ * @tc.type: FUNC
+ */
+HWTEST_F(HiperfLibReportTest, Test_Dump_Nullptr, TestSize.Level1)
+{
+    EXPECT_NE(::Dump(nullptr), 0);
+}
+
 HWTEST_F(HiperfLibReportTest, Test_ReportJson_Success, TestSize.Level0)
 {
     unlink(REPORT_JSON_OUTPUT_PATH);
@@ -452,6 +462,18 @@ HWTEST_F(HiperfLibReportTest, Test_ReportGetBuildId_Empty, TestSize.Level1)
 
 HWTEST_F(HiperfLibReportTest, Test_ReportGetBuildId_Nullptr, TestSize.Level2)
 {
+    const char *result = ReportGetBuildId(nullptr);
+    ASSERT_NE(result, nullptr);
+    EXPECT_STREQ(result, "");
+}
+
+/**
+ * @tc.name: Test_ReportGetBuildId_Broken
+ * @tc.desc: Test ReportGetBuildId with a broken ELF file
+ * @tc.type: FUNC
+ */
+HWTEST_F(HiperfLibReportTest, Test_ReportGetBuildId_Broken, TestSize.Level2)
+{
     const char *result = ReportGetBuildId(TEST_ELF_BROKEN);
     ASSERT_NE(result, nullptr);
     EXPECT_STREQ(result, "");
@@ -462,6 +484,26 @@ HWTEST_F(HiperfLibReportTest, Test_ReportGetBuildId_IllegalPath, TestSize.Level3
     const char *result = ReportGetBuildId(ILLEGAL_PATH);
     ASSERT_NE(result, nullptr);
     EXPECT_STREQ(result, "");
+}
+
+/**
+ * @tc.name: Test_ReportGetElfArch_Nullptr
+ * @tc.desc: Test ReportGetElfArch with a null path
+ * @tc.type: FUNC
+ */
+HWTEST_F(HiperfLibReportTest, Test_ReportGetElfArch_Nullptr, TestSize.Level2)
+{
+    EXPECT_STREQ(ReportGetElfArch(nullptr), "unknown");
+}
+
+/**
+ * @tc.name: Test_ReportGetElfArch_IllegalPath
+ * @tc.desc: Test ReportGetElfArch with an illegal path
+ * @tc.type: FUNC
+ */
+HWTEST_F(HiperfLibReportTest, Test_ReportGetElfArch_IllegalPath, TestSize.Level3)
+{
+    EXPECT_STREQ(ReportGetElfArch(ILLEGAL_PATH), "unknown");
 }
 
 HWTEST_F(HiperfLibReportTest, Test_ReportUnwindJson_Success, TestSize.Level0)
