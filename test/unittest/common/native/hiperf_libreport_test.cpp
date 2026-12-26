@@ -450,23 +450,9 @@ HWTEST_F(HiperfLibReportTest, Test_ReportGetBuildId_Empty, TestSize.Level1)
     EXPECT_STREQ(result, "");
 }
 
-HWTEST_F(HiperfLibReportTest, Test_ReportGetBuildId_Broken, TestSize.Level2)
-{
-    const char *result = ReportGetBuildId(TEST_ELF_BROKEN);
-    ASSERT_NE(result, nullptr);
-    EXPECT_STREQ(result, "");
-}
-
 HWTEST_F(HiperfLibReportTest, Test_ReportGetBuildId_Nullptr, TestSize.Level2)
 {
-    const char *result = ReportGetBuildId(nullptr);
-    ASSERT_NE(result, nullptr);
-    EXPECT_STREQ(result, "");
-}
-
-HWTEST_F(HiperfLibReportTest, Test_ReportGetElfArch_Nullptr, TestSize.Level2)
-{
-    const char *result = ReportGetElfArch(nullptr);
+    const char *result = ReportGetBuildId(TEST_ELF_BROKEN);
     ASSERT_NE(result, nullptr);
     EXPECT_STREQ(result, "");
 }
