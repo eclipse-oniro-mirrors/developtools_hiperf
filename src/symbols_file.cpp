@@ -414,6 +414,9 @@ private:
         DwarfEncoding dwFdeCount(ehFrameHdr->fde_count_enc, dataPtr);
         DwarfEncoding dwTable(ehFrameHdr->table_enc, dataPtr);
         DwarfEncoding dwTableValue(ehFrameHdr->table_enc, dataPtr);
+        size_t dumpSize = dwEhFramePtr.GetSize() + dwFdeCount.GetSize() + 2 * dwTable.GetSize();
+        CHECK_TRUE(bufferSize - sizeof(eh_frame_hdr) >= dumpSize, false, 1,
+                   "eh_frame_hdr dump size out of section bounds");
 
         HLOGD("eh_frame_hdr:");
         if (HexDump(ehFrameHdr, BITS_OF_FOUR_BYTE, bufferSize) == false) {

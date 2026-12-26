@@ -64,26 +64,16 @@ std::unique_ptr<PerfFileReader> PerfFileReader::Instance(const std::string &file
             reader->fp_ = nullptr;
 
             std::string uncompressTmpFile = MakeUncompressTmpFile();
-            if (!UncompressFile(fileName, uncompressTmpFile)) {
-                HLOGE("Fail to UncompressFile(%s)", fileName.c_str());
-                remove(uncompressTmpFile.c_str());
-                return nullptr;
-            }
-
-            // open the uncompressed tmp file
-            FILE *fp2 = fopen(uncompressTmpFile.c_str(), "rb");
+            FILE *fp2 = UncompressFileToAnonymous(fileName, uncompressTmpFile);
             if (fp2 == nullptr) {
-                HLOGE("fail to open uncompressed file %s", uncompressTmpFile.c_str());
-                remove(uncompressTmpFile.c_str());
+                HLOGE("Fail to UncompressFileToAnonymous(%s)", fileName.c_str());
                 return nullptr;
             }
 
             reader->fp_ = fp2;
-            reader->compressData_ = true;
-            reader->uncompressTmpFile_ = uncompressTmpFile;
 
             if (!reader->ReadFileHeader()) {
-                HLOGE("fail to read header of file %s", uncompressTmpFile.c_str());
+                HLOGE("fail to read header of uncompressed %s", uncompressTmpFile.c_str());
                 return nullptr;
             }
             goto end;
@@ -113,14 +103,6 @@ PerfFileReader::~PerfFileReader()
         fclose(fp_);
     }
     fp_ = nullptr;
-
-    // remove the uncompressed tmp file
-    if (compressData_) {
-        if (remove(uncompressTmpFile_.c_str()) != 0) {
-            HLOGE("Fail to remove uncompressed file %s", uncompressTmpFile_.c_str());
-            perror("Fail to remove temp file");
-        }
-    }
 }
 
 bool PerfFileReader::IsValidDataFile()
