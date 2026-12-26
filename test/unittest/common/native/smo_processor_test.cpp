@@ -60,6 +60,12 @@ void PutU32(std::vector<uint8_t>& data, size_t offset, uint32_t value)
     ASSERT_EQ(memcpy_s(data.data() + offset, data.size() - offset, &value, sizeof(value)), EOK);
 }
 
+void PutString(std::vector<uint8_t>& data, size_t offset, const char* str, size_t strSize)
+{
+    ASSERT_LE(offset + strSize, data.size());
+    ASSERT_EQ(memcpy_s(data.data() + offset, data.size() - offset, str, strSize), EOK);
+}
+
 // well formed layout: smoHeader + one merged so header + one adlt map + strtab + soName
 std::vector<uint8_t> MakeWellFormedPayload(const std::string& soName)
 {
@@ -71,10 +77,8 @@ std::vector<uint8_t> MakeWellFormedPayload(const std::string& soName)
     PutU32(payload, OFFSET_MERGE_SO_HEADERS + FIELD_STRTAB_SIZE, sizeof("somename"));
     PutU32(payload, OFFSET_MERGE_SO_HEADERS + FIELD_SO_OFFSET, OFFSET_SO_NAME);
     PutU32(payload, OFFSET_MAP_AREA + FIELD_NAME_OFFSET, 0);
-    EXPECT_EQ(memcpy_s(payload.data() + OFFSET_STRTAB, PAYLOAD_SIZE - OFFSET_STRTAB,
-                       "somename", sizeof("somename")), EOK);
-    EXPECT_EQ(memcpy_s(payload.data() + OFFSET_SO_NAME, PAYLOAD_SIZE - OFFSET_SO_NAME,
-                       soName.c_str(), soName.size() + 1), EOK);
+    PutString(payload, OFFSET_STRTAB, "somename", sizeof("somename"));
+    PutString(payload, OFFSET_SO_NAME, soName.c_str(), soName.size() + 1);
     return payload;
 }
 
