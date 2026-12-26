@@ -750,8 +750,9 @@ bool HexDump(const void *buf, const size_t size, const size_t maxSize)
     }
 
     for (size_t i = 0; i < outputBytes; i += dumpByteEachLine) {
-        HLOGM(" %02zu: %s ", i, BufferToHexString(byteBuf, dumpByteEachLine).c_str());
-        byteBuf += dumpByteEachLine;
+        size_t lineBytes = std::min(dumpByteEachLine, outputBytes - i);
+        HLOGM(" %02zu: %s ", i, BufferToHexString(byteBuf, lineBytes).c_str());
+        byteBuf += lineBytes;
     }
     return true;
 }
