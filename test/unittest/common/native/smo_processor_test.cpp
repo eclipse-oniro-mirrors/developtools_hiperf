@@ -33,7 +33,8 @@ using namespace OHOS::Developtools::HiPerf;
 
 namespace {
 constexpr size_t FRAGMENT_LENGTH = PerfRecordSmoDetachingEvent::fragmentLength_;
-constexpr uint32_t EXACT_MULTIPLE_MAP_OFFSET = 2 * FRAGMENT_LENGTH;
+constexpr uint16_t TWO_FRAGMENTS = 2;
+constexpr uint32_t EXACT_MULTIPLE_MAP_OFFSET = TWO_FRAGMENTS * FRAGMENT_LENGTH;
 constexpr uint32_t OVERSIZED_MAP_SIZE = 0x10000;
 constexpr uint8_t TRUNCATED_PAYLOAD_BYTE = 0xab;
 constexpr uint32_t OUT_OF_BOUND_SO_OFFSET = sizeof(SmoHeaderFragment) +
@@ -53,6 +54,7 @@ constexpr size_t FIELD_STRTAB_SIZE = offsetof(SmoMergeSoHeaderFragment, strtabSi
 constexpr size_t FIELD_SO_OFFSET = offsetof(SmoMergeSoHeaderFragment, soOffset);
 constexpr size_t FIELD_NAME_OFFSET = offsetof(AdltMapFragment, nameOffset);
 constexpr uint32_t ONE_SO_IN_HEADER = 1;
+constexpr uint32_t TWO_SO_IN_HEADER = 2;
 
 void PutU32(std::vector<uint8_t>& data, size_t offset, uint32_t value)
 {
@@ -124,7 +126,7 @@ std::vector<uint8_t> MakeTwoSoPayloadWithInvalidSecond()
     constexpr size_t secondHeader = OFFSET_MERGE_SO_HEADERS + sizeof(SmoMergeSoHeaderFragment);
     constexpr size_t firstPath = secondHeader + sizeof(SmoMergeSoHeaderFragment);
     std::vector<uint8_t> payload(firstPath + sizeof("libA.so"), 0);
-    PutU32(payload, OFFSET_SO_NUMBER, 2);
+    PutU32(payload, OFFSET_SO_NUMBER, TWO_SO_IN_HEADER);
     PutU32(payload, OFFSET_MERGE_SO_HEADERS + FIELD_MAP_OFFSET, firstPath);
     PutU32(payload, OFFSET_MERGE_SO_HEADERS + FIELD_MAP_SIZE, 0);
     PutU32(payload, OFFSET_MERGE_SO_HEADERS + FIELD_SO_OFFSET, firstPath);
@@ -234,10 +236,10 @@ HWTEST_F(SmoProcessorTest, UpdateFromRecordOutOfOrderFragments, TestSize.Level1)
     payload.resize(FRAGMENT_LENGTH + payload.size(), 0);
     std::vector<uint8_t> part0(payload.begin(), payload.begin() + FRAGMENT_LENGTH);
     std::vector<uint8_t> part1(payload.begin() + FRAGMENT_LENGTH, payload.end());
-    PerfRecordSmoDetachingEvent second(part1, 2, 1);
+    PerfRecordSmoDetachingEvent second(part1, TWO_FRAGMENTS, 1);
     processor_->UpdateFromRecord(second);
     EXPECT_TRUE(processor_->GetSoMappingMap().empty());
-    PerfRecordSmoDetachingEvent first(part0, 2, 0);
+    PerfRecordSmoDetachingEvent first(part0, TWO_FRAGMENTS, 0);
     processor_->UpdateFromRecord(first);
     EXPECT_EQ(processor_->GetSoMappingMap().count("libok.so"), 1u);
 }
