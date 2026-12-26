@@ -16,6 +16,7 @@
 #include <cstring>
 #include <functional>
 #include <memory>
+#include <securec.h>
 #include <string>
 #include <vector>
 
@@ -55,7 +56,8 @@ constexpr uint32_t ONE_SO_IN_HEADER = 1;
 
 void PutU32(std::vector<uint8_t>& data, size_t offset, uint32_t value)
 {
-    std::memcpy(data.data() + offset, &value, sizeof(value));
+    ASSERT_LE(offset + sizeof(value), data.size());
+    ASSERT_EQ(memcpy_s(data.data() + offset, data.size() - offset, &value, sizeof(value)), EOK);
 }
 
 // well formed layout: smoHeader + one merged so header + one adlt map + strtab + soName
@@ -69,14 +71,17 @@ std::vector<uint8_t> MakeWellFormedPayload(const std::string& soName)
     PutU32(payload, OFFSET_MERGE_SO_HEADERS + FIELD_STRTAB_SIZE, sizeof("somename"));
     PutU32(payload, OFFSET_MERGE_SO_HEADERS + FIELD_SO_OFFSET, OFFSET_SO_NAME);
     PutU32(payload, OFFSET_MAP_AREA + FIELD_NAME_OFFSET, 0);
-    std::memcpy(payload.data() + OFFSET_STRTAB, "somename", sizeof("somename"));
-    std::memcpy(payload.data() + OFFSET_SO_NAME, soName.c_str(), soName.size() + 1);
+    EXPECT_EQ(memcpy_s(payload.data() + OFFSET_STRTAB, PAYLOAD_SIZE - OFFSET_STRTAB,
+                       "somename", sizeof("somename")), EOK);
+    EXPECT_EQ(memcpy_s(payload.data() + OFFSET_SO_NAME, PAYLOAD_SIZE - OFFSET_SO_NAME,
+                       soName.c_str(), soName.size() + 1), EOK);
     return payload;
 }
 
 // merged so header only: smoHeader + one merged so header
 std::vector<uint8_t> MakeHeaderOnlyPayload(uint32_t mapOffset, uint32_t mapSize,
-                                           uint32_t strtabOffset, uint32_t strtabSize, uint32_t soOffset)
+                                           uint32_t strtabOffset, uint32_t strtabSize,
+                                           uint32_t soOffset)
 {
     std::vector<uint8_t> payload(OFFSET_MAP_AREA, 0);
     PutU32(payload, OFFSET_SO_NUMBER, ONE_SO_IN_HEADER);
