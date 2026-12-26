@@ -190,6 +190,22 @@ HWTEST_F(DwarfTest, ToString, TestSize.Level1)
     }
 }
 
+HWTEST_F(DwarfTest, GetReadSize, TestSize.Level2)
+{
+    EXPECT_EQ(DwarfEncoding::GetReadSize(DW_EH_PE_udata2), 2u);
+    EXPECT_EQ(DwarfEncoding::GetReadSize(DW_EH_PE_sdata2), 2u);
+    EXPECT_EQ(DwarfEncoding::GetReadSize(DW_EH_PE_udata4), 4u);
+    EXPECT_EQ(DwarfEncoding::GetReadSize(DW_EH_PE_sdata4), 4u);
+    EXPECT_EQ(DwarfEncoding::GetReadSize(DW_EH_PE_udata8), 8u);
+    EXPECT_EQ(DwarfEncoding::GetReadSize(DW_EH_PE_sdata8), 8u);
+    EXPECT_EQ(DwarfEncoding::GetReadSize(DW_EH_PE_absptr), 0u);
+    EXPECT_EQ(DwarfEncoding::GetReadSize(DW_EH_PE_uleb128), 0u);
+    EXPECT_EQ(DwarfEncoding::GetReadSize(DW_EH_PE_sleb128), 0u);
+    EXPECT_EQ(DwarfEncoding::GetReadSize(DW_EH_PE_omit), 0u);
+    EXPECT_EQ(DwarfEncoding::GetReadSize(DW_EH_PE_pcrel | DW_EH_PE_sdata4), 4u);
+    EXPECT_EQ(DwarfEncoding::GetReadSize(DW_EH_PE_datarel | DW_EH_PE_sdata4), 4u);
+}
+
 HWTEST_F(DwarfTest, IsOmit, TestSize.Level2)
 {
     for (std::size_t i = 0; i < ehas.size(); ++i) {

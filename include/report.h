@@ -146,7 +146,7 @@ public:
                const std::string_view &func, uint64_t vaddr, uint64_t eventCount)
         : pid_(pid),
           tid_(tid),
-          comm_(comm),
+          comm_(StringViewHold::Get().Hold(comm)),
           dso_(StringViewHold::Get().Hold(dso)),
           func_(StringViewHold::Get().Hold(func)),
           vaddr_(vaddr),

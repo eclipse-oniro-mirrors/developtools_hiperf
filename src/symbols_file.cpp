@@ -404,6 +404,11 @@ private:
         CHECK_TRUE(bufferSize >= sizeof(eh_frame_hdr), false, 0, "");
         const eh_frame_hdr *ehFrameHdr = reinterpret_cast<const eh_frame_hdr *>(buffer);
         CHECK_TRUE(ehFrameHdr != nullptr, false, 0, "");
+        size_t encodedSize = DwarfEncoding::GetReadSize(ehFrameHdr->eh_frame_ptr_enc) +
+                             DwarfEncoding::GetReadSize(ehFrameHdr->fde_count_enc) +
+                             2 * DwarfEncoding::GetReadSize(ehFrameHdr->table_enc);
+        CHECK_TRUE(bufferSize - sizeof(eh_frame_hdr) >= encodedSize, false, 1,
+                   "eh_frame_hdr encoded fields out of section bounds");
         const uint8_t *dataPtr = ehFrameHdr->encode_data;
         DwarfEncoding dwEhFramePtr(ehFrameHdr->eh_frame_ptr_enc, dataPtr);
         DwarfEncoding dwFdeCount(ehFrameHdr->fde_count_enc, dataPtr);

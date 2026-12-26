@@ -85,6 +85,7 @@ private:
     const std::string fileName_;
     uint64_t dataSectionSize_ = 0;
     bool compressData_ = false;
+    std::string uncompressTmpFile_;
 
     perf_file_header header_;
     std::vector<perf_file_attr> vecAttr_;

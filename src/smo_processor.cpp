@@ -38,6 +38,21 @@ const std::unordered_set<std::string> MERGED_SO_NAMES = {
 };
 const uint16_t RECORD_HEADER_SIZE = 8;
 const uint16_t SMO_MERGE_SO_HEADER_SIZE = 20;
+
+// NUL-terminated string bounded by [data, data + dataSize)
+std::string GetBoundedString(const uint8_t* data, size_t dataSize, size_t offset)
+{
+    if (offset >= dataSize) {
+        return "";
+    }
+    size_t length = dataSize - offset;
+    const char* str = reinterpret_cast<const char*>(data + offset);
+    const char* end = static_cast<const char*>(memchr(str, '\0', length));
+    if (end != nullptr) {
+        length = static_cast<size_t>(end - str);
+    }
+    return std::string(str, length);
+}
 }
 
 SmoProcessor::SmoProcessor(const std::vector<std::unique_ptr<SymbolsFile>>& symbolsFiles,
@@ -134,7 +149,8 @@ void SmoProcessor::PutSmoDataToRecord(PerfRecordSmoDataFragment& perfRecordSmoDa
     uint16_t fragmentLength_ = PerfRecordSmoDetachingEvent::fragmentLength_;
     uint16_t fragmentNum_ = (mapOffset + fragmentLength_ - 1) / fragmentLength_;
     for (uint16_t i = 0; i < fragmentNum_; i++) {
-        std::vector<uint8_t> subData(i == (fragmentNum_ - 1) ? mapOffset % fragmentLength_ : fragmentLength_);
+        std::vector<uint8_t> subData(i == (fragmentNum_ - 1) ? mapOffset - i * fragmentLength_
+                                                             : fragmentLength_);
         std::copy(binaryData.begin() + i*fragmentLength_,
             ((i == (fragmentNum_ - 1)) ? binaryData.end() : (binaryData.begin() + (i + 1) * fragmentLength_)),
             subData.begin());
@@ -147,6 +163,9 @@ void SmoProcessor::PutSmoDataToRecord(PerfRecordSmoDataFragment& perfRecordSmoDa
 std::vector<uint8_t> SmoProcessor::UpdateBinaryDataFromRecord(PerfRecordSmoDetachingEvent& record)
 {
     std::vector<uint8_t> binaryData;
+    if (record.fragmentNum_ == 0) {
+        binaryDataMap_.clear();
+    }
     if (binaryDataMap_.size() == record.allFragmentNum_) {
         return binaryData;
     }
@@ -167,46 +186,57 @@ std::vector<uint8_t> SmoProcessor::UpdateBinaryDataFromRecord(PerfRecordSmoDetac
 void SmoProcessor::UpdateFromRecord(PerfRecordSmoDetachingEvent& record)
 {
     std::vector<uint8_t> binaryData = UpdateBinaryDataFromRecord(record);
-    if (binaryData.empty()) {
+    if (binaryData.size() < RECORD_HEADER_SIZE) {
         return;
     }
-    uint8_t* data = binaryData.data();
-    SmoHeaderFragment* smoHeaderPtr = reinterpret_cast<SmoHeaderFragment*>(data);
+    const uint8_t* data = binaryData.data();
+    const size_t dataSize = binaryData.size();
+    const SmoHeaderFragment* smoHeaderPtr = reinterpret_cast<const SmoHeaderFragment*>(data);
     for (uint32_t i = 0; i < smoHeaderPtr->soNumber; i++) {
-        std::vector<AdltMapDataFragment> adltMapDataList;
-        std::unordered_set<std::string> soNames;
-        if (RECORD_HEADER_SIZE + i * SMO_MERGE_SO_HEADER_SIZE > record.allFragmentNum_ * record.fragmentLength_) {
+        if (RECORD_HEADER_SIZE + static_cast<uint64_t>(i + 1) * SMO_MERGE_SO_HEADER_SIZE > dataSize) {
             return;
         }
-        SmoMergeSoHeaderFragment* smoMergeSoHeaderPtr =
-            reinterpret_cast<SmoMergeSoHeaderFragment*>(data + RECORD_HEADER_SIZE + i * SMO_MERGE_SO_HEADER_SIZE);
-        if (smoMergeSoHeaderPtr->mapOffset > record.allFragmentNum_ * record.fragmentLength_ ||
-            smoMergeSoHeaderPtr->soOffset > record.allFragmentNum_ * record.fragmentLength_) {
+        const SmoMergeSoHeaderFragment* smoMergeSoHeaderPtr =
+            reinterpret_cast<const SmoMergeSoHeaderFragment*>(
+                data + RECORD_HEADER_SIZE + i * SMO_MERGE_SO_HEADER_SIZE);
+        if (!ParseSmoSoFragment(data, dataSize, *smoMergeSoHeaderPtr)) {
             return;
         }
-        AdltMapFragment* adltMapListPtr = reinterpret_cast<AdltMapFragment*>(data + smoMergeSoHeaderPtr->mapOffset);
-        for (uint32_t j = 0; j < smoMergeSoHeaderPtr->mapSize / sizeof(AdltMapFragment); j++) {
-            if (smoMergeSoHeaderPtr->strtabOffset + adltMapListPtr[j].nameOffset >
-                record.allFragmentNum_ * record.fragmentLength_) {
-                return;
-            }
-            std::string soName = std::string(reinterpret_cast<char*>(data) +
-                smoMergeSoHeaderPtr->strtabOffset + adltMapListPtr[j].nameOffset);
-            adltMapDataList.push_back({adltMapListPtr[j].pcBegin, adltMapListPtr[j].
-                pcEnd, adltMapListPtr[j].psodIndex, soName});
-            soNames.insert(soName);
-        }
-        std::sort(adltMapDataList.begin(), adltMapDataList.end(),
-            [](AdltMapDataFragment a, AdltMapDataFragment b) {
-                return a.pcBegin < b.pcBegin;
-            });
-        std::string filePath = std::string(reinterpret_cast<char*>(data) + smoMergeSoHeaderPtr->soOffset);
-        soMappingMap_.emplace(filePath, adltMapDataList);
-        originSoMap_.emplace(filePath, soNames);
     }
     UpdateFilesFromSmoRecordData();
 
     symbolManager_.SetSoMappingMap(soMappingMap_);
+}
+
+bool SmoProcessor::ParseSmoSoFragment(const uint8_t* data, size_t dataSize,
+                                      const SmoMergeSoHeaderFragment& smoMergeSoHeader)
+{
+    if (smoMergeSoHeader.mapOffset > dataSize ||
+        smoMergeSoHeader.mapSize > dataSize - smoMergeSoHeader.mapOffset ||
+        smoMergeSoHeader.strtabOffset > dataSize || smoMergeSoHeader.soOffset > dataSize) {
+        HLOGW("smo merged so header out of assembled bounds");
+        return false;
+    }
+    std::vector<AdltMapDataFragment> adltMapDataList;
+    std::unordered_set<std::string> soNames;
+    const AdltMapFragment* adltMapListPtr =
+        reinterpret_cast<const AdltMapFragment*>(data + smoMergeSoHeader.mapOffset);
+    size_t mapNumber = smoMergeSoHeader.mapSize / sizeof(AdltMapFragment);
+    for (size_t j = 0; j < mapNumber; j++) {
+        std::string soName = GetBoundedString(data, dataSize,
+            static_cast<size_t>(smoMergeSoHeader.strtabOffset) + adltMapListPtr[j].nameOffset);
+        adltMapDataList.push_back({adltMapListPtr[j].pcBegin, adltMapListPtr[j].pcEnd,
+            adltMapListPtr[j].psodIndex, soName});
+        soNames.insert(soName);
+    }
+    std::sort(adltMapDataList.begin(), adltMapDataList.end(),
+        [](const AdltMapDataFragment& a, const AdltMapDataFragment& b) {
+            return a.pcBegin < b.pcBegin;
+        });
+    std::string filePath = GetBoundedString(data, dataSize, smoMergeSoHeader.soOffset);
+    soMappingMap_.emplace(filePath, adltMapDataList);
+    originSoMap_.emplace(filePath, soNames);
+    return true;
 }
 
 void SmoProcessor::UpdateFilesFromSmoRecordData()

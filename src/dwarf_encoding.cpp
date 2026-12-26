@@ -64,6 +64,23 @@ size_t DwarfEncoding::GetSize() const
     return it->second;
 }
 
+size_t DwarfEncoding::GetReadSize(dw_encode_t dw)
+{
+    switch (dw & 0x0F) {
+        case DW_EH_PE_udata2:
+        case DW_EH_PE_sdata2:
+            return sizeof(uint16_t);
+        case DW_EH_PE_udata4:
+        case DW_EH_PE_sdata4:
+            return sizeof(uint32_t);
+        case DW_EH_PE_udata8:
+        case DW_EH_PE_sdata8:
+            return sizeof(uint64_t);
+        default:
+            return 0;
+    }
+}
+
 uint64_t DwarfEncoding::GetValue() const
 {
     return value_[0];

@@ -108,6 +108,9 @@ public:
 
     size_t GetSize() const;
 
+    // bytes the constructor actually reads from the data pointer
+    static size_t GetReadSize(dw_encode_t dw);
+
     uint64_t GetValue() const;
 
     uint64_t GetAppliedValue() const;

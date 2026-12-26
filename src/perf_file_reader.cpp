@@ -14,8 +14,10 @@
  */
 #include "perf_file_reader.h"
 
+#include <atomic>
 #include <bitset>
 #include <cinttypes>
+#include <chrono>
 #include <cstdlib>
 #include <memory>
 
@@ -32,7 +34,16 @@ namespace HiPerf {
 const int FETURE_MAX = 256;
 const int SIZE_FETURE_COUNT = 8;
 constexpr size_t MAX_VECTOR_RESIZE_COUNT = 100000;
-constexpr char UNCOMPRESS_TMP_FILE[] = "/data/local/tmp/.perf.data";
+constexpr char UNCOMPRESS_TMP_FILE_PREFIX[] = "/data/local/tmp/.perf.data.";
+
+// make unique name for the uncompressed tmp file
+static std::string MakeUncompressTmpFile()
+{
+    static std::atomic<uint32_t> sequence = 0;
+    uint64_t timeStamp = duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
+    return std::string(UNCOMPRESS_TMP_FILE_PREFIX) + std::to_string(getpid()) + "." +
+           std::to_string(timeStamp) + "." + std::to_string(sequence.fetch_add(1));
+}
 
 std::unique_ptr<PerfFileReader> PerfFileReader::Instance(const std::string &fileName)
 {
@@ -52,21 +63,27 @@ std::unique_ptr<PerfFileReader> PerfFileReader::Instance(const std::string &file
             }
             reader->fp_ = nullptr;
 
-            CHECK_TRUE(UncompressFile(fileName, UNCOMPRESS_TMP_FILE), nullptr, 1,
-                       "Fail to UncompressFile(%s)", fileName.c_str());
+            std::string uncompressTmpFile = MakeUncompressTmpFile();
+            if (!UncompressFile(fileName, uncompressTmpFile)) {
+                HLOGE("Fail to UncompressFile(%s)", fileName.c_str());
+                remove(uncompressTmpFile.c_str());
+                return nullptr;
+            }
 
-            // open the uncompressed hidden file .perf.data
-            FILE *fp2 = fopen(UNCOMPRESS_TMP_FILE, "rb");
+            // open the uncompressed tmp file
+            FILE *fp2 = fopen(uncompressTmpFile.c_str(), "rb");
             if (fp2 == nullptr) {
-                HLOGE("fail to open uncompressed file .perf.data");
+                HLOGE("fail to open uncompressed file %s", uncompressTmpFile.c_str());
+                remove(uncompressTmpFile.c_str());
                 return nullptr;
             }
 
             reader->fp_ = fp2;
             reader->compressData_ = true;
+            reader->uncompressTmpFile_ = uncompressTmpFile;
 
             if (!reader->ReadFileHeader()) {
-                HLOGE("fail to read header of file .perf.data");
+                HLOGE("fail to read header of file %s", uncompressTmpFile.c_str());
                 return nullptr;
             }
             goto end;
@@ -97,10 +114,10 @@ PerfFileReader::~PerfFileReader()
     }
     fp_ = nullptr;
 
-    // remove the uncompressed .perf.data
+    // remove the uncompressed tmp file
     if (compressData_) {
-        if (remove(UNCOMPRESS_TMP_FILE) != 0) {
-            HLOGE("Fail to remove uncompressed file .perf.data");
+        if (remove(uncompressTmpFile_.c_str()) != 0) {
+            HLOGE("Fail to remove uncompressed file %s", uncompressTmpFile_.c_str());
             perror("Fail to remove temp file");
         }
     }
@@ -350,6 +367,7 @@ bool PerfFileReader::SMOReadRecordByAttr(ProcessRecordCB &callback, uint8_t *buf
     if (header->type == PERF_RECORD_AUXTRACE) {
         ReadSpeRecord(header, buf, speSize);
     }
+    CHECK_TRUE(remainingSize >= header->size + speSize, false, 1, "remainingSize < header->size + speSize");
     uint8_t *data = buf;
     if (header->type == PERF_RECORD_TYPE_SMO_NUM) {
         PerfEventRecord& record = PerfEventRecordFactory::GetPerfEventRecord(

@@ -53,6 +53,8 @@ private:
                        std::vector<std::string>& filePathList);
     void PutSmoDataToRecord(PerfRecordSmoDataFragment& fragment, u32 mapOffset);
     std::vector<uint8_t> UpdateBinaryDataFromRecord(PerfRecordSmoDetachingEvent& record);
+    bool ParseSmoSoFragment(const uint8_t* data, size_t dataSize,
+                             const SmoMergeSoHeaderFragment& smoMergeSoHeader);
     const std::vector<std::unique_ptr<SymbolsFile>>& symbolsFiles_;
     SymbolManager& symbolManager_;
     const SymbolsFileRegisterFunc& registerFunc_;
