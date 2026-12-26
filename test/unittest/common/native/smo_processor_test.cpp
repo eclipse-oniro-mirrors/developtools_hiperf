@@ -12,6 +12,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+#include <cstddef>
 #include <cstring>
 #include <functional>
 #include <memory>
@@ -30,39 +31,60 @@ using namespace testing::ext;
 using namespace OHOS::Developtools::HiPerf;
 
 namespace {
+constexpr size_t FRAGMENT_LENGTH = PerfRecordSmoDetachingEvent::fragmentLength_;
+constexpr uint32_t EXACT_MULTIPLE_MAP_OFFSET = 2 * FRAGMENT_LENGTH;
+constexpr uint32_t OVERSIZED_MAP_SIZE = 0x10000;
+constexpr uint8_t TRUNCATED_PAYLOAD_BYTE = 0xab;
+constexpr uint32_t OUT_OF_BOUND_SO_OFFSET = sizeof(SmoHeaderFragment) +
+    sizeof(SmoMergeSoHeaderFragment) + 1;
+
+// wire layout offsets derived from the record structs
+constexpr size_t OFFSET_SO_NUMBER = offsetof(SmoHeaderFragment, soNumber);
+constexpr size_t OFFSET_MERGE_SO_HEADERS = sizeof(SmoHeaderFragment);
+constexpr size_t OFFSET_MAP_AREA = OFFSET_MERGE_SO_HEADERS + sizeof(SmoMergeSoHeaderFragment);
+constexpr size_t OFFSET_STRTAB = OFFSET_MAP_AREA + sizeof(AdltMapFragment);
+constexpr size_t OFFSET_SO_NAME = OFFSET_STRTAB + sizeof("somename");
+constexpr size_t PAYLOAD_SIZE = OFFSET_SO_NAME + sizeof("libok.so");
+constexpr size_t FIELD_MAP_OFFSET = offsetof(SmoMergeSoHeaderFragment, mapOffset);
+constexpr size_t FIELD_MAP_SIZE = offsetof(SmoMergeSoHeaderFragment, mapSize);
+constexpr size_t FIELD_STRTAB_OFFSET = offsetof(SmoMergeSoHeaderFragment, strtabOffset);
+constexpr size_t FIELD_STRTAB_SIZE = offsetof(SmoMergeSoHeaderFragment, strtabSize);
+constexpr size_t FIELD_SO_OFFSET = offsetof(SmoMergeSoHeaderFragment, soOffset);
+constexpr size_t FIELD_NAME_OFFSET = offsetof(AdltMapFragment, nameOffset);
+constexpr uint32_t ONE_SO_IN_HEADER = 1;
+
 void PutU32(std::vector<uint8_t>& data, size_t offset, uint32_t value)
 {
     std::memcpy(data.data() + offset, &value, sizeof(value));
 }
 
-// well formed layout: smoHeader(8) + one merged so header(20) + one adlt map(16) +
-// strtab "somename\0"(9) + soName(offset 53)
+// well formed layout: smoHeader + one merged so header + one adlt map + strtab + soName
 std::vector<uint8_t> MakeWellFormedPayload(const std::string& soName)
 {
-    std::vector<uint8_t> payload(64, 0);
-    PutU32(payload, 4, 1);       // soNumber = 1
-    PutU32(payload, 8 + 0, 28);  // mapOffset = 28
-    PutU32(payload, 8 + 4, 16);  // mapSize = 16, one entry
-    PutU32(payload, 8 + 8, 44);  // strtabOffset = 44
-    PutU32(payload, 8 + 12, 9);  // strtabSize = 9
-    PutU32(payload, 8 + 16, 53); // soOffset = 53
-    PutU32(payload, 28 + 12, 0); // nameOffset = 0
-    std::memcpy(payload.data() + 44, "somename", 9);
-    std::memcpy(payload.data() + 53, soName.c_str(), soName.size() + 1);
+    std::vector<uint8_t> payload(PAYLOAD_SIZE, 0);
+    PutU32(payload, OFFSET_SO_NUMBER, ONE_SO_IN_HEADER);
+    PutU32(payload, OFFSET_MERGE_SO_HEADERS + FIELD_MAP_OFFSET, OFFSET_MAP_AREA);
+    PutU32(payload, OFFSET_MERGE_SO_HEADERS + FIELD_MAP_SIZE, sizeof(AdltMapFragment));
+    PutU32(payload, OFFSET_MERGE_SO_HEADERS + FIELD_STRTAB_OFFSET, OFFSET_STRTAB);
+    PutU32(payload, OFFSET_MERGE_SO_HEADERS + FIELD_STRTAB_SIZE, sizeof("somename"));
+    PutU32(payload, OFFSET_MERGE_SO_HEADERS + FIELD_SO_OFFSET, OFFSET_SO_NAME);
+    PutU32(payload, OFFSET_MAP_AREA + FIELD_NAME_OFFSET, 0);
+    std::memcpy(payload.data() + OFFSET_STRTAB, "somename", sizeof("somename"));
+    std::memcpy(payload.data() + OFFSET_SO_NAME, soName.c_str(), soName.size() + 1);
     return payload;
 }
 
-// merged so header only: smoHeader(8) + one merged so header(20)
+// merged so header only: smoHeader + one merged so header
 std::vector<uint8_t> MakeHeaderOnlyPayload(uint32_t mapOffset, uint32_t mapSize,
                                            uint32_t strtabOffset, uint32_t strtabSize, uint32_t soOffset)
 {
-    std::vector<uint8_t> payload(28, 0);
-    PutU32(payload, 4, 1);           // soNumber = 1
-    PutU32(payload, 8 + 0, mapOffset);
-    PutU32(payload, 8 + 4, mapSize);
-    PutU32(payload, 8 + 8, strtabOffset);
-    PutU32(payload, 8 + 12, strtabSize);
-    PutU32(payload, 8 + 16, soOffset);
+    std::vector<uint8_t> payload(OFFSET_MAP_AREA, 0);
+    PutU32(payload, OFFSET_SO_NUMBER, ONE_SO_IN_HEADER);
+    PutU32(payload, OFFSET_MERGE_SO_HEADERS + FIELD_MAP_OFFSET, mapOffset);
+    PutU32(payload, OFFSET_MERGE_SO_HEADERS + FIELD_MAP_SIZE, mapSize);
+    PutU32(payload, OFFSET_MERGE_SO_HEADERS + FIELD_STRTAB_OFFSET, strtabOffset);
+    PutU32(payload, OFFSET_MERGE_SO_HEADERS + FIELD_STRTAB_SIZE, strtabSize);
+    PutU32(payload, OFFSET_MERGE_SO_HEADERS + FIELD_SO_OFFSET, soOffset);
     return payload;
 }
 } // namespace
@@ -106,7 +128,7 @@ HWTEST_F(SmoProcessorTest, UpdateFromRecordWellFormed, TestSize.Level1)
 
 HWTEST_F(SmoProcessorTest, UpdateFromRecordTruncatedHeader, TestSize.Level2)
 {
-    std::vector<uint8_t> payload = {0xab};
+    std::vector<uint8_t> payload = {TRUNCATED_PAYLOAD_BYTE};
     PerfRecordSmoDetachingEvent record(payload, 1, 0);
     processor_->UpdateFromRecord(record);
     EXPECT_EQ(processor_->GetSoMappingMap().size(), 0u);
@@ -114,16 +136,18 @@ HWTEST_F(SmoProcessorTest, UpdateFromRecordTruncatedHeader, TestSize.Level2)
 
 HWTEST_F(SmoProcessorTest, UpdateFromRecordSoOffsetOutOfBounds, TestSize.Level2)
 {
-    // soOffset 29 passes the declared bound (1 * 10000) but exceeds the 28 byte payload
-    PerfRecordSmoDetachingEvent record(MakeHeaderOnlyPayload(8, 0, 0, 0, 29), 1, 0);
+    // soOffset one byte past the payload still passes the declared fragment bound
+    PerfRecordSmoDetachingEvent record(
+        MakeHeaderOnlyPayload(OFFSET_MERGE_SO_HEADERS, 0, 0, 0, OUT_OF_BOUND_SO_OFFSET), 1, 0);
     processor_->UpdateFromRecord(record);
     EXPECT_EQ(processor_->GetSoMappingMap().size(), 0u);
 }
 
 HWTEST_F(SmoProcessorTest, UpdateFromRecordMapSizeOutOfBounds, TestSize.Level2)
 {
-    // mapSize 0x10000 walks the adlt map array far past the payload
-    PerfRecordSmoDetachingEvent record(MakeHeaderOnlyPayload(8, 0x10000, 0, 0, 0), 1, 0);
+    // oversized mapSize walks the adlt map array far past the payload
+    PerfRecordSmoDetachingEvent record(
+        MakeHeaderOnlyPayload(OFFSET_MERGE_SO_HEADERS, OVERSIZED_MAP_SIZE, 0, 0, 0), 1, 0);
     processor_->UpdateFromRecord(record);
     EXPECT_EQ(processor_->GetSoMappingMap().size(), 0u);
 }
@@ -151,8 +175,8 @@ HWTEST_F(SmoProcessorTest, PutSmoDataToRecordExactMultiple, TestSize.Level2)
     };
     processor_->SetRecordMode(callback);
     PerfRecordSmoDataFragment fragment;
-    processor_->PutSmoDataToRecord(fragment, 20000);
+    processor_->PutSmoDataToRecord(fragment, EXACT_MULTIPLE_MAP_OFFSET);
     ASSERT_EQ(fragmentSizes.size(), 2u);
-    EXPECT_EQ(fragmentSizes[0], 10000u);
-    EXPECT_EQ(fragmentSizes[1], 10000u);
+    EXPECT_EQ(fragmentSizes[0], FRAGMENT_LENGTH);
+    EXPECT_EQ(fragmentSizes[1], FRAGMENT_LENGTH);
 }
