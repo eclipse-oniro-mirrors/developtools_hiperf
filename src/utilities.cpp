@@ -567,6 +567,8 @@ bool UncompressFile(const std::string &gzipFile, const std::string &dataFile)
 
 FILE *UncompressFileToAnonymous(const std::string &gzipFile, const std::string &dataFile)
 {
+    FILE *fp = nullptr;
+#if !is_mingw
     int fd = open(dataFile.c_str(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, S_IRUSR | S_IWUSR);
     if (fd < 0) {
         HLOGE("Fail to create %s exclusively", dataFile.c_str());
@@ -577,12 +579,20 @@ FILE *UncompressFileToAnonymous(const std::string &gzipFile, const std::string &
         close(fd);
         return nullptr;
     }
-    FILE *fp = fdopen(fd, "w+b");
+    fp = fdopen(fd, "w+b");
     if (fp == nullptr) {
         HLOGE("Fail to fdopen %s", dataFile.c_str());
         close(fd);
         return nullptr;
     }
+#else
+    (void)dataFile;
+    fp = tmpfile();
+    if (fp == nullptr) {
+        HLOGE("Fail to tmpfile for %s", gzipFile.c_str());
+        return nullptr;
+    }
+#endif
     if (!DecompressGzToFile(gzipFile, fp)) {
         fclose(fp);
         return nullptr;
