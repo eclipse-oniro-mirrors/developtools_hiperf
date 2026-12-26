@@ -100,6 +100,40 @@ std::vector<uint8_t> MakeHeaderOnlyPayload(uint32_t mapOffset, uint32_t mapSize,
     PutU32(payload, OFFSET_MERGE_SO_HEADERS + FIELD_SO_OFFSET, soOffset);
     return payload;
 }
+
+std::vector<uint8_t> MakeUnalignedPayload()
+{
+    constexpr size_t mapOffset = OFFSET_MAP_AREA + 1;
+    constexpr size_t strtabOffset = mapOffset + sizeof(AdltMapFragment);
+    constexpr size_t soOffset = strtabOffset + sizeof("somename");
+    std::vector<uint8_t> payload(soOffset + sizeof("libok.so"), 0);
+    PutU32(payload, OFFSET_SO_NUMBER, ONE_SO_IN_HEADER);
+    PutU32(payload, OFFSET_MERGE_SO_HEADERS + FIELD_MAP_OFFSET, mapOffset);
+    PutU32(payload, OFFSET_MERGE_SO_HEADERS + FIELD_MAP_SIZE, sizeof(AdltMapFragment));
+    PutU32(payload, OFFSET_MERGE_SO_HEADERS + FIELD_STRTAB_OFFSET, strtabOffset);
+    PutU32(payload, OFFSET_MERGE_SO_HEADERS + FIELD_STRTAB_SIZE, sizeof("somename"));
+    PutU32(payload, OFFSET_MERGE_SO_HEADERS + FIELD_SO_OFFSET, soOffset);
+    PutU32(payload, mapOffset + FIELD_NAME_OFFSET, 0);
+    PutString(payload, strtabOffset, "somename", sizeof("somename"));
+    PutString(payload, soOffset, "libok.so", sizeof("libok.so"));
+    return payload;
+}
+
+std::vector<uint8_t> MakeTwoSoPayloadWithInvalidSecond()
+{
+    constexpr size_t secondHeader = OFFSET_MERGE_SO_HEADERS + sizeof(SmoMergeSoHeaderFragment);
+    constexpr size_t firstPath = secondHeader + sizeof(SmoMergeSoHeaderFragment);
+    std::vector<uint8_t> payload(firstPath + sizeof("libA.so"), 0);
+    PutU32(payload, OFFSET_SO_NUMBER, 2);
+    PutU32(payload, OFFSET_MERGE_SO_HEADERS + FIELD_MAP_OFFSET, firstPath);
+    PutU32(payload, OFFSET_MERGE_SO_HEADERS + FIELD_MAP_SIZE, 0);
+    PutU32(payload, OFFSET_MERGE_SO_HEADERS + FIELD_SO_OFFSET, firstPath);
+    PutU32(payload, secondHeader + FIELD_MAP_OFFSET, firstPath);
+    PutU32(payload, secondHeader + FIELD_MAP_SIZE, OVERSIZED_MAP_SIZE);
+    PutU32(payload, secondHeader + FIELD_SO_OFFSET, firstPath);
+    PutString(payload, firstPath, "libA.so", sizeof("libA.so"));
+    return payload;
+}
 } // namespace
 
 class SmoProcessorTest : public testing::Test {
@@ -192,4 +226,94 @@ HWTEST_F(SmoProcessorTest, PutSmoDataToRecordExactMultiple, TestSize.Level2)
     ASSERT_EQ(fragmentSizes.size(), 2u);
     EXPECT_EQ(fragmentSizes[0], FRAGMENT_LENGTH);
     EXPECT_EQ(fragmentSizes[1], FRAGMENT_LENGTH);
+}
+
+HWTEST_F(SmoProcessorTest, UpdateFromRecordOutOfOrderFragments, TestSize.Level1)
+{
+    auto payload = MakeWellFormedPayload("libok.so");
+    payload.resize(FRAGMENT_LENGTH + payload.size(), 0);
+    std::vector<uint8_t> part0(payload.begin(), payload.begin() + FRAGMENT_LENGTH);
+    std::vector<uint8_t> part1(payload.begin() + FRAGMENT_LENGTH, payload.end());
+    PerfRecordSmoDetachingEvent second(part1, 2, 1);
+    processor_->UpdateFromRecord(second);
+    EXPECT_TRUE(processor_->GetSoMappingMap().empty());
+    PerfRecordSmoDetachingEvent first(part0, 2, 0);
+    processor_->UpdateFromRecord(first);
+    EXPECT_EQ(processor_->GetSoMappingMap().count("libok.so"), 1u);
+}
+
+HWTEST_F(SmoProcessorTest, UpdateFromRecordRejectsInvalidFragmentMetadata, TestSize.Level2)
+{
+    PerfRecordSmoDetachingEvent invalidIndex(MakeWellFormedPayload("libok.so"), 1, 1);
+    processor_->UpdateFromRecord(invalidIndex);
+    EXPECT_TRUE(processor_->GetSoMappingMap().empty());
+    PerfRecordSmoDetachingEvent emptyPayload(std::vector<uint8_t>(), 1, 0);
+    processor_->UpdateFromRecord(emptyPayload);
+    EXPECT_TRUE(processor_->GetSoMappingMap().empty());
+}
+
+HWTEST_F(SmoProcessorTest, UpdateFromRecordSoOffsetAtEndRejected, TestSize.Level2)
+{
+    PerfRecordSmoDetachingEvent record(
+        MakeHeaderOnlyPayload(OFFSET_MERGE_SO_HEADERS, 0, 0, 0, OFFSET_MAP_AREA), 1, 0);
+    processor_->UpdateFromRecord(record);
+    EXPECT_TRUE(processor_->GetSoMappingMap().empty());
+}
+
+HWTEST_F(SmoProcessorTest, UpdateFromRecordNameOffsetOutOfBoundsRejected, TestSize.Level2)
+{
+    auto payload = MakeWellFormedPayload("libok.so");
+    PutU32(payload, OFFSET_MAP_AREA + FIELD_NAME_OFFSET, UINT32_MAX);
+    PerfRecordSmoDetachingEvent record(payload, 1, 0);
+    processor_->UpdateFromRecord(record);
+    EXPECT_TRUE(processor_->GetSoMappingMap().empty());
+}
+
+HWTEST_F(SmoProcessorTest, UpdateFromRecordMissingStringTerminatorRejected, TestSize.Level2)
+{
+    auto payload = MakeWellFormedPayload("libok.so");
+    payload[OFFSET_STRTAB + sizeof("somename") - 1] = 'X';
+    PerfRecordSmoDetachingEvent record(payload, 1, 0);
+    processor_->UpdateFromRecord(record);
+    EXPECT_TRUE(processor_->GetSoMappingMap().empty());
+}
+
+HWTEST_F(SmoProcessorTest, UpdateFromRecordMapSizeNotMultipleRejected, TestSize.Level2)
+{
+    auto payload = MakeWellFormedPayload("libok.so");
+    PutU32(payload, OFFSET_MERGE_SO_HEADERS + FIELD_MAP_SIZE, sizeof(AdltMapFragment) - 1);
+    PerfRecordSmoDetachingEvent record(payload, 1, 0);
+    processor_->UpdateFromRecord(record);
+    EXPECT_TRUE(processor_->GetSoMappingMap().empty());
+}
+
+HWTEST_F(SmoProcessorTest, UpdateFromRecordUnalignedMap, TestSize.Level1)
+{
+    PerfRecordSmoDetachingEvent record(MakeUnalignedPayload(), 1, 0);
+    processor_->UpdateFromRecord(record);
+    const auto& soMapping = processor_->GetSoMappingMap();
+    ASSERT_EQ(soMapping.count("libok.so"), 1u);
+    ASSERT_EQ(soMapping.at("libok.so").size(), 1u);
+    EXPECT_EQ(soMapping.at("libok.so")[0].originalSoName, "somename");
+}
+
+HWTEST_F(SmoProcessorTest, UpdateFromRecordFailureIsAtomic, TestSize.Level1)
+{
+    PerfRecordSmoDetachingEvent invalid(MakeTwoSoPayloadWithInvalidSecond(), 1, 0);
+    processor_->UpdateFromRecord(invalid);
+    EXPECT_TRUE(processor_->GetSoMappingMap().empty());
+
+    PerfRecordSmoDetachingEvent valid(MakeWellFormedPayload("libB.so"), 1, 0);
+    processor_->UpdateFromRecord(valid);
+    EXPECT_EQ(processor_->GetSoMappingMap().count("libA.so"), 0u);
+    EXPECT_EQ(processor_->GetSoMappingMap().count("libB.so"), 1u);
+}
+
+HWTEST_F(SmoProcessorTest, AppendNullTerminated, TestSize.Level1)
+{
+    std::string output;
+    SmoProcessor::AppendNullTerminated(output, "A.so");
+    SmoProcessor::AppendNullTerminated(output, "B.so");
+    const std::string expected("A.so\0B.so\0", 10);
+    EXPECT_EQ(output, expected);
 }

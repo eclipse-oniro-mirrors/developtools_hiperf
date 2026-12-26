@@ -51,10 +51,13 @@ private:
     void UpdateSmoList(const VirtualThread& thread,
                        std::vector<std::shared_ptr<DfxElf>>& elfList,
                        std::vector<std::string>& filePathList);
+    static void AppendNullTerminated(std::string& output, const std::string& value);
     void PutSmoDataToRecord(PerfRecordSmoDataFragment& fragment, u32 mapOffset);
     std::vector<uint8_t> UpdateBinaryDataFromRecord(PerfRecordSmoDetachingEvent& record);
     bool ParseSmoSoFragment(const uint8_t* data, size_t dataSize,
-                             const SmoMergeSoHeaderFragment& smoMergeSoHeader);
+        const SmoMergeSoHeaderFragment& smoMergeSoHeader,
+        std::map<std::string, std::vector<AdltMapDataFragment>>& soMappingMap,
+        std::map<std::string, std::unordered_set<std::string>>& originSoMap);
     const std::vector<std::unique_ptr<SymbolsFile>>& symbolsFiles_;
     SymbolManager& symbolManager_;
     const SymbolsFileRegisterFunc& registerFunc_;

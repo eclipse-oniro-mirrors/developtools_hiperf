@@ -78,7 +78,7 @@ private:
     // file header must be read first
 
     bool ReadIdsForAttr(const perf_file_attr &attr, std::vector<uint64_t> *ids);
-    void ReadSpeRecord(perf_event_header *header, uint8_t *buf, size_t &speSize);
+    bool ReadSpeRecord(perf_event_header *header, uint8_t *buf, size_t &speSize, uint64_t availableSize);
 
     const perf_event_attr *GetDefaultAttr();
 

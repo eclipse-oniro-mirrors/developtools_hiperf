@@ -39,19 +39,19 @@ const std::unordered_set<std::string> MERGED_SO_NAMES = {
 const uint16_t RECORD_HEADER_SIZE = 8;
 const uint16_t SMO_MERGE_SO_HEADER_SIZE = 20;
 
-// NUL-terminated string bounded by [data, data + dataSize)
-std::string GetBoundedString(const uint8_t* data, size_t dataSize, size_t offset)
+// Read a non-empty NUL-terminated string bounded by [data, data + dataSize).
+bool GetBoundedString(const uint8_t* data, size_t dataSize, size_t offset, std::string& value)
 {
-    if (offset >= dataSize) {
-        return "";
+    if (data == nullptr || offset >= dataSize) {
+        return false;
     }
-    size_t length = dataSize - offset;
     const char* str = reinterpret_cast<const char*>(data + offset);
-    const char* end = static_cast<const char*>(memchr(str, '\0', length));
-    if (end != nullptr) {
-        length = static_cast<size_t>(end - str);
+    const char* end = static_cast<const char*>(memchr(str, '\0', dataSize - offset));
+    if (end == nullptr || end == str) {
+        return false;
     }
-    return std::string(str, length);
+    value.assign(str, static_cast<size_t>(end - str));
+    return true;
 }
 }
 
@@ -73,6 +73,12 @@ void SmoProcessor::UpdateSmoList(const VirtualThread& thread,
             savedSmoPathList_.insert(dfxMap->name);
         }
     }
+}
+
+void SmoProcessor::AppendNullTerminated(std::string& output, const std::string& value)
+{
+    output.append(value);
+    output.push_back('\0');
 }
 
 bool SmoProcessor::UpdateProcessSmoInfo(const VirtualThread& thread)
@@ -111,7 +117,7 @@ bool SmoProcessor::UpdateProcessSmoInfo(const VirtualThread& thread)
         mapOffset += strtabList[i].size();
     }
     for (auto i = 0u; i < soNameList.size(); i++) {
-        strtab += (soNameList[i] + "\0");
+        AppendNullTerminated(strtab, soNameList[i]);
         smoMergeSoHeaderList[i].soOffset = mapOffset;
         mapOffset += (soNameList[i].size() + 1);
     }
@@ -163,23 +169,39 @@ void SmoProcessor::PutSmoDataToRecord(PerfRecordSmoDataFragment& perfRecordSmoDa
 std::vector<uint8_t> SmoProcessor::UpdateBinaryDataFromRecord(PerfRecordSmoDetachingEvent& record)
 {
     std::vector<uint8_t> binaryData;
-    if (record.fragmentNum_ == 0) {
-        binaryDataMap_.clear();
-    }
-    if (binaryDataMap_.size() == record.allFragmentNum_) {
+    const size_t fragmentSize = record.binaryData.size();
+    if (record.allFragmentNum_ == 0 || record.fragmentNum_ >= record.allFragmentNum_ ||
+        fragmentSize == 0 || fragmentSize > PerfRecordSmoDetachingEvent::fragmentLength_ ||
+        (record.fragmentNum_ + 1 < record.allFragmentNum_ &&
+            fragmentSize != PerfRecordSmoDetachingEvent::fragmentLength_)) {
+        HLOGW("invalid smo fragment metadata");
         return binaryData;
     }
-    binaryDataMap_.emplace(record.fragmentNum_, record.binaryData);
+    auto insertResult = binaryDataMap_.emplace(record.fragmentNum_, record.binaryData);
+    if (!insertResult.second) {
+        HLOGW("duplicate smo fragment %u", record.fragmentNum_);
+        return binaryData;
+    }
     if (binaryDataMap_.size() != record.allFragmentNum_) {
         return binaryData;
     }
 
-    for (uint16_t i = 0; i < binaryDataMap_.size(); i++) {
-        if (binaryDataMap_[i].empty()) {
+    size_t totalSize = 0;
+    uint32_t expectedFragment = 0;
+    for (const auto& [fragmentNum, fragment] : binaryDataMap_) {
+        if (fragmentNum != expectedFragment || fragment.empty()) {
+            HLOGW("smo fragments are not continuous");
+            binaryDataMap_.clear();
             return binaryData;
         }
-        binaryData.insert(binaryData.end(), binaryDataMap_[i].begin(), binaryDataMap_[i].end());
+        totalSize += fragment.size();
+        expectedFragment++;
     }
+    binaryData.reserve(totalSize);
+    for (const auto& entry : binaryDataMap_) {
+        binaryData.insert(binaryData.end(), entry.second.begin(), entry.second.end());
+    }
+    binaryDataMap_.clear();
     return binaryData;
 }
 
@@ -191,17 +213,33 @@ void SmoProcessor::UpdateFromRecord(PerfRecordSmoDetachingEvent& record)
     }
     const uint8_t* data = binaryData.data();
     const size_t dataSize = binaryData.size();
-    const SmoHeaderFragment* smoHeaderPtr = reinterpret_cast<const SmoHeaderFragment*>(data);
-    for (uint32_t i = 0; i < smoHeaderPtr->soNumber; i++) {
-        if (RECORD_HEADER_SIZE + static_cast<uint64_t>(i + 1) * SMO_MERGE_SO_HEADER_SIZE > dataSize) {
+    SmoHeaderFragment smoHeader {};
+    if (memcpy_s(&smoHeader, sizeof(smoHeader), data, sizeof(smoHeader)) != EOK) {
+        HLOGW("failed to read smo header");
+        return;
+    }
+    std::map<std::string, std::vector<AdltMapDataFragment>> pendingSoMappingMap;
+    std::map<std::string, std::unordered_set<std::string>> pendingOriginSoMap;
+    for (uint32_t i = 0; i < smoHeader.soNumber; i++) {
+        const uint64_t headerOffset = RECORD_HEADER_SIZE + static_cast<uint64_t>(i) * SMO_MERGE_SO_HEADER_SIZE;
+        if (headerOffset + SMO_MERGE_SO_HEADER_SIZE > dataSize) {
             return;
         }
-        const SmoMergeSoHeaderFragment* smoMergeSoHeaderPtr =
-            reinterpret_cast<const SmoMergeSoHeaderFragment*>(
-                data + RECORD_HEADER_SIZE + i * SMO_MERGE_SO_HEADER_SIZE);
-        if (!ParseSmoSoFragment(data, dataSize, *smoMergeSoHeaderPtr)) {
+        SmoMergeSoHeaderFragment smoMergeSoHeader {};
+        if (memcpy_s(&smoMergeSoHeader, sizeof(smoMergeSoHeader), data + headerOffset,
+            sizeof(smoMergeSoHeader)) != EOK) {
+            HLOGW("failed to read smo merged so header");
             return;
         }
+        if (!ParseSmoSoFragment(data, dataSize, smoMergeSoHeader, pendingSoMappingMap, pendingOriginSoMap)) {
+            return;
+        }
+    }
+    for (auto& entry : pendingSoMappingMap) {
+        soMappingMap_.emplace(entry.first, std::move(entry.second));
+    }
+    for (auto& entry : pendingOriginSoMap) {
+        originSoMap_.emplace(entry.first, std::move(entry.second));
     }
     UpdateFilesFromSmoRecordData();
 
@@ -209,33 +247,49 @@ void SmoProcessor::UpdateFromRecord(PerfRecordSmoDetachingEvent& record)
 }
 
 bool SmoProcessor::ParseSmoSoFragment(const uint8_t* data, size_t dataSize,
-                                      const SmoMergeSoHeaderFragment& smoMergeSoHeader)
+    const SmoMergeSoHeaderFragment& smoMergeSoHeader,
+    std::map<std::string, std::vector<AdltMapDataFragment>>& soMappingMap,
+    std::map<std::string, std::unordered_set<std::string>>& originSoMap)
 {
-    if (smoMergeSoHeader.mapOffset > dataSize ||
+    if (data == nullptr || smoMergeSoHeader.mapOffset > dataSize ||
         smoMergeSoHeader.mapSize > dataSize - smoMergeSoHeader.mapOffset ||
-        smoMergeSoHeader.strtabOffset > dataSize || smoMergeSoHeader.soOffset > dataSize) {
+        smoMergeSoHeader.mapSize % sizeof(AdltMapFragment) != 0 ||
+        smoMergeSoHeader.strtabOffset > dataSize ||
+        smoMergeSoHeader.strtabSize > dataSize - smoMergeSoHeader.strtabOffset ||
+        smoMergeSoHeader.soOffset >= dataSize) {
         HLOGW("smo merged so header out of assembled bounds");
         return false;
     }
     std::vector<AdltMapDataFragment> adltMapDataList;
     std::unordered_set<std::string> soNames;
-    const AdltMapFragment* adltMapListPtr =
-        reinterpret_cast<const AdltMapFragment*>(data + smoMergeSoHeader.mapOffset);
-    size_t mapNumber = smoMergeSoHeader.mapSize / sizeof(AdltMapFragment);
+    const size_t mapNumber = smoMergeSoHeader.mapSize / sizeof(AdltMapFragment);
     for (size_t j = 0; j < mapNumber; j++) {
-        std::string soName = GetBoundedString(data, dataSize,
-            static_cast<size_t>(smoMergeSoHeader.strtabOffset) + adltMapListPtr[j].nameOffset);
-        adltMapDataList.push_back({adltMapListPtr[j].pcBegin, adltMapListPtr[j].pcEnd,
-            adltMapListPtr[j].psodIndex, soName});
+        AdltMapFragment adltMap {};
+        const size_t mapEntryOffset = smoMergeSoHeader.mapOffset + j * sizeof(AdltMapFragment);
+        if (memcpy_s(&adltMap, sizeof(adltMap), data + mapEntryOffset, sizeof(adltMap)) != EOK) {
+            HLOGW("failed to read smo adlt map entry");
+            return false;
+        }
+        std::string soName;
+        if (!GetBoundedString(data + smoMergeSoHeader.strtabOffset, smoMergeSoHeader.strtabSize,
+            adltMap.nameOffset, soName)) {
+            HLOGW("smo original so name is outside the string table");
+            return false;
+        }
+        adltMapDataList.push_back({adltMap.pcBegin, adltMap.pcEnd, adltMap.psodIndex, soName});
         soNames.insert(soName);
     }
     std::sort(adltMapDataList.begin(), adltMapDataList.end(),
         [](const AdltMapDataFragment& a, const AdltMapDataFragment& b) {
             return a.pcBegin < b.pcBegin;
         });
-    std::string filePath = GetBoundedString(data, dataSize, smoMergeSoHeader.soOffset);
-    soMappingMap_.emplace(filePath, adltMapDataList);
-    originSoMap_.emplace(filePath, soNames);
+    std::string filePath;
+    if (!GetBoundedString(data, dataSize, smoMergeSoHeader.soOffset, filePath)) {
+        HLOGW("smo merged so path is invalid");
+        return false;
+    }
+    soMappingMap.emplace(filePath, std::move(adltMapDataList));
+    originSoMap.emplace(filePath, std::move(soNames));
     return true;
 }
 

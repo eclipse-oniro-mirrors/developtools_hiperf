@@ -112,11 +112,11 @@ class ReportItem {
 public:
     pid_t pid_ = 0;
     pid_t tid_ = 0;
-    std::string_view comm_ = "";
-    std::string_view dso_ = "";
-    std::string_view fromDso_ = "";
-    std::string_view fromFunc_ = "";
-    std::string_view func_ = "";
+    std::string comm_ = "";
+    std::string dso_ = "";
+    std::string fromDso_ = "";
+    std::string fromFunc_ = "";
+    std::string func_ = "";
     uint64_t vaddr_ = 0;
     uint64_t eventCount_ = 0; // event count
     uint64_t mergedSampleCount_ = 1;
@@ -146,9 +146,9 @@ public:
                const std::string_view &func, uint64_t vaddr, uint64_t eventCount)
         : pid_(pid),
           tid_(tid),
-          comm_(StringViewHold::Get().Hold(comm)),
-          dso_(StringViewHold::Get().Hold(dso)),
-          func_(StringViewHold::Get().Hold(func)),
+          comm_(comm),
+          dso_(dso),
+          func_(func),
           vaddr_(vaddr),
           eventCount_(eventCount)
     {

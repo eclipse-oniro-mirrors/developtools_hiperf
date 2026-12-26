@@ -170,7 +170,7 @@ const char *ReportGetElfArch(const char *elfPath)
 {
     if (elfPath == nullptr) {
         HLOGW("elfPath is nullptr.");
-        return "";
+        return "unknown";
     }
     RegularElfFactory elfFactory(elfPath);
     std::shared_ptr<DfxElf> elfFile = elfFactory.Create();

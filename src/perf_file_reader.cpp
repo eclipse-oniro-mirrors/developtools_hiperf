@@ -247,17 +247,26 @@ const perf_event_attr *PerfFileReader::GetDefaultAttr()
     return &(vecAttr_[0].attr);
 }
 
-void PerfFileReader::ReadSpeRecord(perf_event_header *header, uint8_t *buf, size_t &speSize)
+bool PerfFileReader::ReadSpeRecord(perf_event_header *header, uint8_t *buf, size_t &speSize,
+    uint64_t availableSize)
 {
-    CHECK_TRUE(header != nullptr && buf != nullptr, NO_RETVAL, 0, "");
+    CHECK_TRUE(header != nullptr && buf != nullptr, false, 0, "");
+    CHECK_TRUE(header->size >= sizeof(perf_event_header) + sizeof(PerfRecordAuxtraceData), false, 1,
+        "invalid auxtrace header size %u", header->size);
     struct PerfRecordAuxtraceData *auxtrace =
         reinterpret_cast<struct PerfRecordAuxtraceData *>(header + 1);
     speSize = 0;
-    if (auxtrace->size > 0 && auxtrace->size <= RECORD_SIZE_LIMIT_SPE &&
-        header->size <= RECORD_SIZE_LIMIT_SPE - auxtrace->size) {
-        speSize = auxtrace->size;
-        Read(buf + header->size, auxtrace->size);
+    if (auxtrace->size == 0) {
+        return true;
     }
+    if (auxtrace->size > RECORD_SIZE_LIMIT_SPE ||
+        header->size > RECORD_SIZE_LIMIT_SPE - auxtrace->size || auxtrace->size > availableSize) {
+        HLOGE("invalid auxtrace size %" PRIu64 ", available size %" PRIu64,
+            static_cast<uint64_t>(auxtrace->size), availableSize);
+        return false;
+    }
+    speSize = auxtrace->size;
+    return Read(buf + header->size, speSize);
 }
 
 bool PerfFileReader::ReadRecordByAttr(ProcessRecordCB &callback, uint8_t *buf,
@@ -286,8 +295,9 @@ bool PerfFileReader::ReadRecordByAttr(ProcessRecordCB &callback, uint8_t *buf,
         return false;
     }
     size_t speSize = 0;
-    if (header->type == PERF_RECORD_AUXTRACE) {
-        ReadSpeRecord(header, buf, speSize);
+    if (header->type == PERF_RECORD_AUXTRACE &&
+        !ReadSpeRecord(header, buf, speSize, remainingSize - header->size)) {
+        return false;
     }
     uint8_t *data = buf;
     PerfEventRecord& record = PerfEventRecordFactory::GetPerfEventRecord(
@@ -347,8 +357,9 @@ bool PerfFileReader::SMOReadRecordByAttr(ProcessRecordCB &callback, uint8_t *buf
         return false;
     }
     size_t speSize = 0;
-    if (header->type == PERF_RECORD_AUXTRACE) {
-        ReadSpeRecord(header, buf, speSize);
+    if (header->type == PERF_RECORD_AUXTRACE &&
+        !ReadSpeRecord(header, buf, speSize, remainingSize - header->size)) {
+        return false;
     }
     CHECK_TRUE(remainingSize >= header->size + speSize, false, 1, "remainingSize < header->size + speSize");
     uint8_t *data = buf;
