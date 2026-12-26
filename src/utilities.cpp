@@ -569,13 +569,14 @@ FILE *UncompressFileToAnonymous(const std::string &gzipFile, const std::string &
 {
     FILE *fp = nullptr;
 #if !is_mingw
-    int fd = open(dataFile.c_str(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, S_IRUSR | S_IWUSR);
+    std::string resolvedPath = CanonicalizeSpecPath(dataFile.c_str());
+    int fd = open(resolvedPath.c_str(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, S_IRUSR | S_IWUSR);
     if (fd < 0) {
-        HLOGE("Fail to create %s exclusively", dataFile.c_str());
+        HLOGE("Fail to create %s exclusively", resolvedPath.c_str());
         return nullptr;
     }
-    if (unlink(dataFile.c_str()) != 0) {
-        HLOGE("Fail to unlink %s", dataFile.c_str());
+    if (unlink(resolvedPath.c_str()) != 0) {
+        HLOGE("Fail to unlink %s", resolvedPath.c_str());
         close(fd);
         return nullptr;
     }

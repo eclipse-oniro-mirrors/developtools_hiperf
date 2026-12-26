@@ -40,7 +40,8 @@ constexpr char UNCOMPRESS_TMP_FILE_PREFIX[] = "/data/local/tmp/.perf.data.";
 static std::string MakeUncompressTmpFile()
 {
     static std::atomic<uint32_t> sequence = 0;
-    uint64_t timeStamp = duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
+    const int64_t timeStamp =
+        duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
     return std::string(UNCOMPRESS_TMP_FILE_PREFIX) + std::to_string(getpid()) + "." +
            std::to_string(timeStamp) + "." + std::to_string(sequence.fetch_add(1));
 }
