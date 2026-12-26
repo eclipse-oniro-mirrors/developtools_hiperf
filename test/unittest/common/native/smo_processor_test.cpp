@@ -57,13 +57,17 @@ constexpr uint32_t ONE_SO_IN_HEADER = 1;
 void PutU32(std::vector<uint8_t>& data, size_t offset, uint32_t value)
 {
     ASSERT_LE(offset + sizeof(value), data.size());
-    ASSERT_EQ(memcpy_s(data.data() + offset, data.size() - offset, &value, sizeof(value)), EOK);
+    if (memcpy_s(data.data() + offset, data.size() - offset, &value, sizeof(value)) != EOK) {
+        ADD_FAILURE() << "PutU32 memcpy_s failed";
+    }
 }
 
 void PutString(std::vector<uint8_t>& data, size_t offset, const char* str, size_t strSize)
 {
     ASSERT_LE(offset + strSize, data.size());
-    ASSERT_EQ(memcpy_s(data.data() + offset, data.size() - offset, str, strSize), EOK);
+    if (memcpy_s(data.data() + offset, data.size() - offset, str, strSize) != EOK) {
+        ADD_FAILURE() << "PutString memcpy_s failed";
+    }
 }
 
 // well formed layout: smoHeader + one merged so header + one adlt map + strtab + soName
