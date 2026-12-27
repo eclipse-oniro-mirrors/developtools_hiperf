@@ -21,12 +21,11 @@
 #include <cstdlib>
 #include <functional>
 #include <map>
-#include <mutex>
-#include <unordered_set>
 
 #include "debug_logger.h"
 // remove me latter
 #include "report_json_file.h"
+#include "report_string_storage.h"
 #include "utilities.h"
 #include "virtual_runtime.h"
 
@@ -370,24 +369,6 @@ struct ReportOption {
 
     bool debug_ = false;
     bool hideCount_ = false;
-};
-
-class ReportStringStorage {
-public:
-    const std::string& Hold(const std::string_view value)
-    {
-        if (value.empty()) {
-            return EMPTY_STRING;
-        }
-        std::lock_guard<std::mutex> lock(mutex_);
-        auto insertResult = values_.emplace(value);
-        // References to unordered_set elements remain valid when the set is rehashed.
-        return *insertResult.first;
-    }
-
-private:
-    std::mutex mutex_;
-    std::unordered_set<std::string> values_;
 };
 
 class Report {

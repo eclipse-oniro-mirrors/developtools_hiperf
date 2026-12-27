@@ -1536,8 +1536,8 @@ HWTEST_F(ReportTest, ReportStringStorageKeepsViewsAlive, TestSize.Level1)
     comm = "changed";
     dsoStorage = "changed";
     funcStorage = "changed";
-    constexpr size_t EXTRA_STRING_COUNT = 128;
-    for (size_t i = 0; i < EXTRA_STRING_COUNT; i++) {
+    constexpr size_t extraStringCount = 128;
+    for (size_t i = 0; i < extraStringCount; i++) {
         report_->HoldString(std::to_string(i));
     }
     EXPECT_EQ(item.comm_, "thread");

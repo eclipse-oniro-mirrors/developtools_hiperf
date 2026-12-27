@@ -124,10 +124,6 @@ void Report::AddReportItem(const PerfRecordSample &sample, const bool includeCal
             HLOGV("add callframe %s", nextCallFrame.ToDebugString().c_str());
             currentCallFrames = &nextCallFrame.childs;
         }
-        HLOGV("callstack %zu", item.callStacks_.size());
-        if (item.callStacks_.size() > 0) {
-            HLOGV("callstack 2nd level %zu", item.callStacks_[0].childs.size());
-        }
     } else {
         auto frameIt = sample.callFrames_.begin();
         if (frameIt != sample.callFrames_.end()) {
