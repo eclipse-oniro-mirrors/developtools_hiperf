@@ -21,6 +21,8 @@
 #include <cstdlib>
 #include <functional>
 #include <map>
+#include <mutex>
+#include <unordered_set>
 
 #include "debug_logger.h"
 // remove me latter
@@ -112,11 +114,11 @@ class ReportItem {
 public:
     pid_t pid_ = 0;
     pid_t tid_ = 0;
-    std::string comm_ = "";
-    std::string dso_ = "";
-    std::string fromDso_ = "";
-    std::string fromFunc_ = "";
-    std::string func_ = "";
+    std::string_view comm_ = "";
+    std::string_view dso_ = "";
+    std::string_view fromDso_ = "";
+    std::string_view fromFunc_ = "";
+    std::string_view func_ = "";
     uint64_t vaddr_ = 0;
     uint64_t eventCount_ = 0; // event count
     uint64_t mergedSampleCount_ = 1;
@@ -142,7 +144,8 @@ public:
         index_ = allIndex_++;
     }
 
-    ReportItem(pid_t pid, pid_t tid, std::string &comm, const std::string_view &dso,
+    // The caller must keep the strings alive for the lifetime of this item.
+    ReportItem(pid_t pid, pid_t tid, const std::string &comm, const std::string_view &dso,
                const std::string_view &func, uint64_t vaddr, uint64_t eventCount)
         : pid_(pid),
           tid_(tid),
@@ -369,6 +372,24 @@ struct ReportOption {
     bool hideCount_ = false;
 };
 
+class ReportStringStorage {
+public:
+    const std::string& Hold(const std::string_view value)
+    {
+        if (value.empty()) {
+            return EMPTY_STRING;
+        }
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto insertResult = values_.emplace(value);
+        // References to unordered_set elements remain valid when the set is rehashed.
+        return *insertResult.first;
+    }
+
+private:
+    std::mutex mutex_;
+    std::unordered_set<std::string> values_;
+};
+
 class Report {
 public:
     Report() : option_(defaultOption_), virtualRuntime_(false)
@@ -503,6 +524,8 @@ public:
         {
         }
     };
+    // configs_ must be destroyed before the strings referenced by its ReportItems.
+    std::unique_ptr<ReportStringStorage> stringStorage_ = std::make_unique<ReportStringStorage>();
     std::vector<ReportEventConfigItem> configs_;
     virtual ~Report() {}
 
@@ -538,6 +561,10 @@ private:
     bool MultiLevelSameAndUpdateCount(ReportItem &l, ReportItem &r);
     void MergeCallFrameCount(ReportItem &leftItem, ReportItem &rightItem);
     virtual int MultiLevelCompare(const ReportItem &a, const ReportItem &b);
+    const std::string& HoldString(const std::string_view value)
+    {
+        return stringStorage_->Hold(value);
+    }
     std::string GetAdltExtendMapName(const std::string &mapName, const std::string &originSoName);
 
     void StatisticsRecords();

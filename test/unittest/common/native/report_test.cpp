@@ -1514,31 +1514,39 @@ HWTEST_F(ReportTest, OutputStdContentDiffMatchedBelowLimit, TestSize.Level1)
     report_->output_ = nullptr;
 }
 
-HWTEST_F(ReportTest, ReportItemOwnsStringStorage, TestSize.Level1)
+HWTEST_F(ReportTest, ReportStringStorageKeepsViewsAlive, TestSize.Level1)
 {
-    static_assert(std::is_same_v<decltype(ReportItem::comm_), std::string>);
-    static_assert(std::is_same_v<decltype(ReportItem::dso_), std::string>);
-    static_assert(std::is_same_v<decltype(ReportItem::fromDso_), std::string>);
-    static_assert(std::is_same_v<decltype(ReportItem::fromFunc_), std::string>);
-    static_assert(std::is_same_v<decltype(ReportItem::func_), std::string>);
+    static_assert(std::is_same_v<decltype(ReportItem::comm_), std::string_view>);
+    static_assert(std::is_same_v<decltype(ReportItem::dso_), std::string_view>);
+    static_assert(std::is_same_v<decltype(ReportItem::fromDso_), std::string_view>);
+    static_assert(std::is_same_v<decltype(ReportItem::fromFunc_), std::string_view>);
+    static_assert(std::is_same_v<decltype(ReportItem::func_), std::string_view>);
 
     std::string comm = "thread";
     std::string dsoStorage = "lib.so";
     std::string funcStorage = "Function";
-    std::string_view dso = dsoStorage;
-    std::string_view func = funcStorage;
-    ReportItem item(TEST_PID, TEST_TID, comm, dso, func, 0x1000, 1);
-    item.fromDso_ = dso;
-    item.fromFunc_ = func;
+    const std::string& storedComm = report_->HoldString(comm);
+    const std::string& storedDso = report_->HoldString(dsoStorage);
+    const std::string& storedFunc = report_->HoldString(funcStorage);
+    ReportItem item(TEST_PID, TEST_TID, storedComm, storedDso, storedFunc, 0x1000, 1);
+    item.fromDso_ = storedDso;
+    item.fromFunc_ = storedFunc;
+    const char* commData = item.comm_.data();
 
     comm = "changed";
     dsoStorage = "changed";
     funcStorage = "changed";
+    constexpr size_t EXTRA_STRING_COUNT = 128;
+    for (size_t i = 0; i < EXTRA_STRING_COUNT; i++) {
+        report_->HoldString(std::to_string(i));
+    }
     EXPECT_EQ(item.comm_, "thread");
     EXPECT_EQ(item.dso_, "lib.so");
     EXPECT_EQ(item.fromDso_, "lib.so");
     EXPECT_EQ(item.fromFunc_, "Function");
     EXPECT_EQ(item.func_, "Function");
+    EXPECT_EQ(item.comm_.data(), commData);
+    EXPECT_EQ(report_->HoldString("lib.so").data(), storedDso.data());
 }
 } // namespace HiPerf
 } // namespace Developtools

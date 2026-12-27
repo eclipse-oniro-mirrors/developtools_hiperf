@@ -106,8 +106,8 @@ void Report::AddReportItem(const PerfRecordSample &sample, const bool includeCal
         auto frameIt = sample.callFrames_.rbegin();
         auto mapName = GetAdltExtendMapName(frameIt->mapName, frameIt->originSoName);
         ReportItem &item = configs_[configIndex].reportItems_.emplace_back(
-            sample.data_.pid, sample.data_.tid, thread.name_, mapName,
-            frameIt->funcName, frameIt->funcOffset, sample.data_.period);
+            sample.data_.pid, sample.data_.tid, HoldString(thread.name_), HoldString(mapName),
+            HoldString(frameIt->funcName), frameIt->funcOffset, sample.data_.period);
         FillReportItemCounterValues(item, sample);
         HLOGD("ReportItem: %s", item.ToDebugString().c_str());
         HLOG_ASSERT(!item.func_.empty());
@@ -139,7 +139,8 @@ void Report::AddReportItem(const PerfRecordSample &sample, const bool includeCal
             }
             auto mapName = GetAdltExtendMapName(frameIt->mapName, frameIt->originSoName);
             ReportItem &item = configs_[configIndex].reportItems_.emplace_back(sample.data_.pid, sample.data_.tid,
-                thread.name_, mapName, frameIt->funcName, frameIt->funcOffset, sample.data_.period);
+                HoldString(thread.name_), HoldString(mapName), HoldString(frameIt->funcName),
+                frameIt->funcOffset, sample.data_.period);
             FillReportItemCounterValues(item, sample);
             HLOGV("%s", item.ToDebugString().c_str());
             HLOG_ASSERT(!item.func_.empty());
@@ -160,12 +161,12 @@ void Report::AddReportItemBranch(const PerfRecordSample &sample)
 
         // branch only have 1 time only for period
         ReportItem &item = configs_[configIndex].reportItems_.emplace_back(
-            sample.data_.pid, sample.data_.tid, thread.name_, symbolTo.module_, symbolTo.GetName(),
-            symbolTo.funcVaddr_, 1u);
+            sample.data_.pid, sample.data_.tid, HoldString(thread.name_), HoldString(symbolTo.module_),
+            HoldString(symbolTo.GetName()), symbolTo.funcVaddr_, 1u);
         FillReportItemCounterValues(item, sample);
 
-        item.fromDso_ = symbolFrom.module_;
-        item.fromFunc_ = symbolFrom.GetName();
+        item.fromDso_ = HoldString(symbolFrom.module_);
+        item.fromFunc_ = HoldString(symbolFrom.GetName());
 
         HLOGV("%s 0x%" PRIx64 "", item.ToDebugString().c_str(), symbolTo.taskVaddr_);
     }
