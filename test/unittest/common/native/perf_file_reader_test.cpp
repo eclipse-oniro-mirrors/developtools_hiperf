@@ -13,6 +13,7 @@
  * limitations under the License.
  */
 
+#include <algorithm>
 #include <cstdio>
 #include <iostream>
 #include <securec.h>
@@ -362,6 +363,15 @@ HWTEST_F(PerfFileReaderTest, AuxtraceHeaderTooShortRejected, TestSize.Level2)
     size_t recordNumber = 0;
     ProcessRecordCB callback = [](PerfEventRecord&) { return true; };
     EXPECT_FALSE(reader.SMOReadRecordByAttr(callback, buf.data(), remainingSize, recordNumber,
+        &reader.vecAttr_[0].attr));
+    EXPECT_EQ(remainingSize, sizeof(header));
+    EXPECT_EQ(ftell(fp), static_cast<long>(sizeof(header)));
+
+    rewind(fp);
+    std::fill(buf.begin(), buf.end(), 0);
+    remainingSize = sizeof(header);
+    recordNumber = 0;
+    EXPECT_FALSE(reader.ReadRecordByAttr(callback, buf.data(), remainingSize, recordNumber,
         &reader.vecAttr_[0].attr));
     EXPECT_EQ(remainingSize, sizeof(header));
     EXPECT_EQ(ftell(fp), static_cast<long>(sizeof(header)));

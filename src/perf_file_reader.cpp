@@ -290,7 +290,7 @@ bool PerfFileReader::ReadRecordByAttr(ProcessRecordCB &callback, uint8_t *buf,
         return false;
     }
     size_t headerSize = sizeof(perf_event_header);
-    if (!Read(buf + headerSize, header->size - headerSize)) {
+    if (header->size > headerSize && !Read(buf + headerSize, header->size - headerSize)) {
         HLOGE("read record data size failed %zu", header->size - headerSize);
         return false;
     }
@@ -334,7 +334,7 @@ bool PerfFileReader::ValidateSMOReadRecord(uint8_t *buf, perf_event_header *head
         return false;
     }
     size_t headerSize = sizeof(perf_event_header);
-    if (!Read(buf + headerSize, header->size - headerSize)) {
+    if (header->size > headerSize && !Read(buf + headerSize, header->size - headerSize)) {
         HLOGE("read record data size failed %zu", header->size - headerSize);
         return false;
     }
