@@ -486,6 +486,39 @@ HWTEST_F(UtilitiesTest, UncompressFile, TestSize.Level2)
     EXPECT_EQ(UncompressFile(gzipPath, dataPath), false);
 }
 
+HWTEST_F(UtilitiesTest, UncompressFileToAnonymous, TestSize.Level1)
+{
+    const std::string rawPath = "./anonymous_source.data";
+    const std::string gzipPath = "./anonymous_source.gz";
+    const std::string outputPath = "./anonymous_output.data";
+    const std::string content = "anonymous realpath test";
+    remove(rawPath.c_str());
+    remove(gzipPath.c_str());
+    remove(outputPath.c_str());
+    {
+        std::ofstream output(rawPath);
+        ASSERT_TRUE(output.is_open());
+        output << content;
+    }
+    ASSERT_TRUE(CompressFile(rawPath, gzipPath));
+    FILE* fp = UncompressFileToAnonymous(gzipPath, outputPath);
+    ASSERT_NE(fp, nullptr);
+    struct stat fileStat = {};
+    EXPECT_EQ(fstat(fileno(fp), &fileStat), 0);
+#if !is_mingw
+    EXPECT_EQ(fileStat.st_nlink, 0);
+#endif
+    EXPECT_EQ(ftell(fp), 0);
+    char buf[64] = {};
+    size_t size = fread(buf, 1, sizeof(buf), fp);
+    fclose(fp);
+    EXPECT_EQ(std::string(buf, size), content);
+    EXPECT_NE(access(outputPath.c_str(), F_OK), 0);
+    remove(rawPath.c_str());
+    remove(gzipPath.c_str());
+    remove(outputPath.c_str());
+}
+
 /**
  * @tc.name: StringPrintf
  * @tc.desc:

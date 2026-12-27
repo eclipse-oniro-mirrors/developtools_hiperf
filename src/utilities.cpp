@@ -565,19 +565,52 @@ bool UncompressFile(const std::string &gzipFile, const std::string &dataFile)
     return true;
 }
 
+#if !is_mingw
+static int CreateAnonymousFile(const std::string &path)
+{
+    std::string parentPath = ".";
+    std::string fileName = path;
+    size_t separator = path.rfind('/');
+    if (separator != std::string::npos) {
+        parentPath = separator == 0 ? "/" : path.substr(0, separator);
+        fileName = path.substr(separator + 1);
+    }
+    if (fileName.empty() || fileName == "." || fileName == "..") {
+        HLOGE("Invalid anonymous file path %s", path.c_str());
+        return -1;
+    }
+
+    char canonicalParent[PATH_MAX] = {0};
+    if (realpath(parentPath.c_str(), canonicalParent) == nullptr) {
+        HLOGE("Fail to realpath parent directory %s", parentPath.c_str());
+        return -1;
+    }
+    OHOS::UniqueFd dirFd(open(canonicalParent, O_RDONLY | O_DIRECTORY | O_NOFOLLOW));
+    if (dirFd.Get() < 0) {
+        HLOGE("Fail to open parent directory %s", canonicalParent);
+        return -1;
+    }
+    int fd = openat(dirFd.Get(), fileName.c_str(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, S_IRUSR | S_IWUSR);
+    if (fd < 0) {
+        HLOGE("Fail to create %s exclusively in %s", fileName.c_str(), canonicalParent);
+        return -1;
+    }
+    if (unlinkat(dirFd.Get(), fileName.c_str(), 0) != 0) {
+        HLOGE("Fail to unlink %s in %s", fileName.c_str(), canonicalParent);
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+#endif
+
 FILE *UncompressFileToAnonymous(const std::string &gzipFile, const std::string &dataFile)
 {
     FILE *fp = nullptr;
 #if !is_mingw
     std::string resolvedPath = CanonicalizeSpecPath(dataFile.c_str());
-    int fd = open(resolvedPath.c_str(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, S_IRUSR | S_IWUSR);
+    int fd = CreateAnonymousFile(resolvedPath);
     if (fd < 0) {
-        HLOGE("Fail to create %s exclusively", resolvedPath.c_str());
-        return nullptr;
-    }
-    if (unlink(resolvedPath.c_str()) != 0) {
-        HLOGE("Fail to unlink %s", resolvedPath.c_str());
-        close(fd);
         return nullptr;
     }
     fp = fdopen(fd, "w+b");
