@@ -25,6 +25,7 @@
 #include "debug_logger.h"
 // remove me latter
 #include "report_json_file.h"
+#include "report_string_storage.h"
 #include "utilities.h"
 #include "virtual_runtime.h"
 
@@ -142,13 +143,14 @@ public:
         index_ = allIndex_++;
     }
 
-    ReportItem(pid_t pid, pid_t tid, std::string &comm, const std::string_view &dso,
+    // The caller must keep the strings alive for the lifetime of this item.
+    ReportItem(pid_t pid, pid_t tid, const std::string &comm, const std::string_view &dso,
                const std::string_view &func, uint64_t vaddr, uint64_t eventCount)
         : pid_(pid),
           tid_(tid),
           comm_(comm),
-          dso_(StringViewHold::Get().Hold(dso)),
-          func_(StringViewHold::Get().Hold(func)),
+          dso_(dso),
+          func_(func),
           vaddr_(vaddr),
           eventCount_(eventCount)
     {
@@ -503,6 +505,8 @@ public:
         {
         }
     };
+    // configs_ must be destroyed before the strings referenced by its ReportItems.
+    std::unique_ptr<ReportStringStorage> stringStorage_ = std::make_unique<ReportStringStorage>();
     std::vector<ReportEventConfigItem> configs_;
     virtual ~Report() {}
 
@@ -538,6 +542,10 @@ private:
     bool MultiLevelSameAndUpdateCount(ReportItem &l, ReportItem &r);
     void MergeCallFrameCount(ReportItem &leftItem, ReportItem &rightItem);
     virtual int MultiLevelCompare(const ReportItem &a, const ReportItem &b);
+    const std::string& HoldString(const std::string_view value)
+    {
+        return stringStorage_->Hold(value);
+    }
     std::string GetAdltExtendMapName(const std::string &mapName, const std::string &originSoName);
 
     void StatisticsRecords();

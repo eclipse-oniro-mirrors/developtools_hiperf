@@ -19,6 +19,9 @@
 #if defined(is_ohos) && is_ohos
 #include <sys/utsname.h>
 #endif
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <zlib.h>
 #include <thread>
 #if defined(CONFIG_HAS_SYSPARA) && defined(is_ohos) && is_ohos
@@ -516,6 +519,32 @@ bool CompressFile(const std::string &dataFile, const std::string &destFile)
     return true;
 }
 
+// shared gz decompress loop
+static bool DecompressGzToFile(const std::string &gzipFile, FILE *fp)
+{
+    std::unique_ptr<gzFile_s, decltype(&gzclose)> fgz(gzopen(gzipFile.c_str(), "rbG"), gzclose);
+    if (fgz == nullptr) {
+        HLOGE("Fail to call gzopen(%s)", gzipFile.c_str());
+        return false;
+    }
+
+    std::vector<char> buf(COMPRESS_READ_BUF_SIZE);
+    z_size_t len = 0;
+    while ((len = gzfread(buf.data(), sizeof(uint8_t), buf.size(), fgz.get())) != 0) {
+        if (len != fwrite(buf.data(), sizeof(uint8_t), len, fp)) {
+            HLOGE("Fail to call fwrite for %zu bytes", len);
+            return false;
+        }
+    }
+    int rc = 0;
+    const char *err = gzerror(fgz.get(), &rc);
+    if (rc != Z_OK) {
+        HLOGE("gzfread return %d:%s", rc, err);
+        return false;
+    }
+    return true;
+}
+
 // uncompress specified gzip file into dataFile
 bool UncompressFile(const std::string &gzipFile, const std::string &dataFile)
 {
@@ -526,26 +555,7 @@ bool UncompressFile(const std::string &gzipFile, const std::string &dataFile)
         perror("Fail to fopen(rb)");
         return false;
     }
-    std::unique_ptr<gzFile_s, decltype(&gzclose)> fgz(gzopen(gzipFile.c_str(), "rbG"), gzclose);
-    if (fgz == nullptr) {
-        HLOGE("Fail to call gzopen(%s)", gzipFile.c_str());
-        fclose(fp);
-        return false;
-    }
-
-    std::vector<char> buf(COMPRESS_READ_BUF_SIZE);
-    z_size_t len = 0;
-    while ((len = gzfread(buf.data(), sizeof(uint8_t), buf.size(), fgz.get()))) {
-        if (len != fwrite(buf.data(), sizeof(uint8_t), len, fp)) {
-            HLOGE("Fail to call fwrite for %zu bytes", len);
-            fclose(fp);
-            return false;
-        }
-    }
-    int rc = 0;
-    const char *err = gzerror(fgz.get(), &rc);
-    if (rc != Z_OK) {
-        HLOGE("gzfread return %d:%s", rc, err);
+    if (!DecompressGzToFile(gzipFile, fp)) {
         fclose(fp);
         return false;
     }
@@ -553,6 +563,80 @@ bool UncompressFile(const std::string &gzipFile, const std::string &dataFile)
         return false;
     }
     return true;
+}
+
+#if !is_mingw
+static int CreateAnonymousFile(const std::string &path)
+{
+    std::string parentPath = ".";
+    std::string fileName = path;
+    size_t separator = path.rfind('/');
+    if (separator != std::string::npos) {
+        parentPath = separator == 0 ? "/" : path.substr(0, separator);
+        fileName = path.substr(separator + 1);
+    }
+    if (fileName.empty() || fileName == "." || fileName == "..") {
+        HLOGE("Invalid anonymous file path %s", path.c_str());
+        return -1;
+    }
+
+    char canonicalParent[PATH_MAX] = {0};
+    if (realpath(parentPath.c_str(), canonicalParent) == nullptr) {
+        HLOGE("Fail to realpath parent directory %s", parentPath.c_str());
+        return -1;
+    }
+    OHOS::UniqueFd dirFd(open(canonicalParent, O_RDONLY | O_DIRECTORY | O_NOFOLLOW));
+    if (dirFd.Get() < 0) {
+        HLOGE("Fail to open parent directory %s", canonicalParent);
+        return -1;
+    }
+    int fd = openat(dirFd.Get(), fileName.c_str(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, S_IRUSR | S_IWUSR);
+    if (fd < 0) {
+        HLOGE("Fail to create %s exclusively in %s", fileName.c_str(), canonicalParent);
+        return -1;
+    }
+    if (unlinkat(dirFd.Get(), fileName.c_str(), 0) != 0) {
+        HLOGE("Fail to unlink %s in %s", fileName.c_str(), canonicalParent);
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+#endif
+
+FILE *UncompressFileToAnonymous(const std::string &gzipFile, const std::string &dataFile)
+{
+    FILE *fp = nullptr;
+#if !is_mingw
+    std::string resolvedPath = CanonicalizeSpecPath(dataFile.c_str());
+    int fd = CreateAnonymousFile(resolvedPath);
+    if (fd < 0) {
+        return nullptr;
+    }
+    fp = fdopen(fd, "w+b");
+    if (fp == nullptr) {
+        HLOGE("Fail to fdopen %s", dataFile.c_str());
+        close(fd);
+        return nullptr;
+    }
+#else
+    (void)dataFile;
+    fp = tmpfile();
+    if (fp == nullptr) {
+        HLOGE("Fail to tmpfile for %s", gzipFile.c_str());
+        return nullptr;
+    }
+#endif
+    if (!DecompressGzToFile(gzipFile, fp)) {
+        fclose(fp);
+        return nullptr;
+    }
+    if (fflush(fp) != 0 || fseek(fp, 0, SEEK_SET) != 0) {
+        HLOGE("Fail to rewind the anonymous file of %s", gzipFile.c_str());
+        fclose(fp);
+        return nullptr;
+    }
+    return fp;
 }
 
 std::string &StringTrim(std::string &string)
@@ -700,8 +784,9 @@ bool HexDump(const void *buf, const size_t size, const size_t maxSize)
     }
 
     for (size_t i = 0; i < outputBytes; i += dumpByteEachLine) {
-        HLOGM(" %02zu: %s ", i, BufferToHexString(byteBuf, dumpByteEachLine).c_str());
-        byteBuf += dumpByteEachLine;
+        size_t lineBytes = std::min(dumpByteEachLine, outputBytes - i);
+        HLOGM(" %02zu: %s ", i, BufferToHexString(byteBuf, lineBytes).c_str());
+        byteBuf += lineBytes;
     }
     return true;
 }

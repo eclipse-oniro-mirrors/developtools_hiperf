@@ -13,9 +13,12 @@
  * limitations under the License.
  */
 
+#include <algorithm>
 #include <cstdio>
 #include <iostream>
+#include <securec.h>
 #include <string>
+#include <vector>
 
 #include "perf_file_reader.h"
 #include "perf_file_reader_test.h"
@@ -307,6 +310,102 @@ HWTEST_F(PerfFileReaderTest, GetHeader_Default, TestSize.Level2)
     PerfFileReader reader("", nullptr);
     const perf_file_header &header = reader.GetHeader();
     EXPECT_EQ(header.attrSize, (uint64_t)sizeof(perf_file_attr));
+}
+
+HWTEST_F(PerfFileReaderTest, AuxtracePayloadOutsideDataSectionRejectedBeforeRead, TestSize.Level1)
+{
+    constexpr size_t recordSize = sizeof(perf_event_header) + sizeof(PerfRecordAuxtraceData);
+    std::vector<uint8_t> fileData(recordSize + 1, 0);
+    perf_event_header header {};
+    header.type = PERF_RECORD_AUXTRACE;
+    header.size = recordSize;
+    PerfRecordAuxtraceData auxtrace {};
+    auxtrace.size = 1;
+    ASSERT_EQ(memcpy_s(fileData.data(), fileData.size(), &header, sizeof(header)), EOK);
+    ASSERT_EQ(memcpy_s(fileData.data() + sizeof(header), fileData.size() - sizeof(header),
+        &auxtrace, sizeof(auxtrace)), EOK);
+    fileData[recordSize] = 0x5a;
+
+    FILE* fp = tmpfile();
+    ASSERT_NE(fp, nullptr);
+    ASSERT_EQ(fwrite(fileData.data(), 1, fileData.size(), fp), fileData.size());
+    rewind(fp);
+    PerfFileReader reader("", fp);
+    reader.vecAttr_.resize(1);
+    std::vector<uint8_t> buf(RECORD_SIZE_LIMIT_SPE, 0);
+    uint64_t remainingSize = recordSize;
+    size_t recordNumber = 0;
+    ProcessRecordCB callback = [](PerfEventRecord&) { return true; };
+    EXPECT_FALSE(reader.SMOReadRecordByAttr(callback, buf.data(), remainingSize, recordNumber,
+        &reader.vecAttr_[0].attr));
+    EXPECT_EQ(remainingSize, recordSize);
+    EXPECT_EQ(ftell(fp), static_cast<long>(recordSize));
+    EXPECT_EQ(buf[recordSize], 0);
+}
+
+HWTEST_F(PerfFileReaderTest, AuxtraceHeaderTooShortRejected, TestSize.Level2)
+{
+    constexpr size_t recordSize = sizeof(perf_event_header) + sizeof(PerfRecordAuxtraceData);
+    std::vector<uint8_t> fileData(recordSize + 1, 0);
+    perf_event_header header {};
+    header.type = PERF_RECORD_AUXTRACE;
+    header.size = sizeof(header);
+    ASSERT_EQ(memcpy_s(fileData.data(), fileData.size(), &header, sizeof(header)), EOK);
+
+    FILE* fp = tmpfile();
+    ASSERT_NE(fp, nullptr);
+    ASSERT_EQ(fwrite(fileData.data(), 1, fileData.size(), fp), fileData.size());
+    rewind(fp);
+    PerfFileReader reader("", fp);
+    reader.vecAttr_.resize(1);
+    std::vector<uint8_t> buf(RECORD_SIZE_LIMIT_SPE, 0);
+    uint64_t remainingSize = sizeof(header);
+    size_t recordNumber = 0;
+    ProcessRecordCB callback = [](PerfEventRecord&) { return true; };
+    EXPECT_FALSE(reader.SMOReadRecordByAttr(callback, buf.data(), remainingSize, recordNumber,
+        &reader.vecAttr_[0].attr));
+    EXPECT_EQ(remainingSize, sizeof(header));
+    EXPECT_EQ(ftell(fp), static_cast<long>(sizeof(header)));
+
+    rewind(fp);
+    std::fill(buf.begin(), buf.end(), 0);
+    remainingSize = sizeof(header);
+    recordNumber = 0;
+    EXPECT_FALSE(reader.ReadRecordByAttr(callback, buf.data(), remainingSize, recordNumber,
+        &reader.vecAttr_[0].attr));
+    EXPECT_EQ(remainingSize, sizeof(header));
+    EXPECT_EQ(ftell(fp), static_cast<long>(sizeof(header)));
+}
+
+HWTEST_F(PerfFileReaderTest, AuxtracePayloadWithinDataSectionAccepted, TestSize.Level1)
+{
+    constexpr size_t recordSize = sizeof(perf_event_header) + sizeof(PerfRecordAuxtraceData);
+    std::vector<uint8_t> fileData(recordSize + 1, 0);
+    perf_event_header header {};
+    header.type = PERF_RECORD_AUXTRACE;
+    header.size = recordSize;
+    PerfRecordAuxtraceData auxtrace {};
+    auxtrace.size = 1;
+    ASSERT_EQ(memcpy_s(fileData.data(), fileData.size(), &header, sizeof(header)), EOK);
+    ASSERT_EQ(memcpy_s(fileData.data() + sizeof(header), fileData.size() - sizeof(header),
+        &auxtrace, sizeof(auxtrace)), EOK);
+    fileData[recordSize] = 0x5a;
+
+    FILE* fp = tmpfile();
+    ASSERT_NE(fp, nullptr);
+    ASSERT_EQ(fwrite(fileData.data(), 1, fileData.size(), fp), fileData.size());
+    rewind(fp);
+    PerfFileReader reader("", fp);
+    reader.vecAttr_.resize(1);
+    std::vector<uint8_t> buf(RECORD_SIZE_LIMIT_SPE, 0);
+    uint64_t remainingSize = recordSize + 1;
+    size_t recordNumber = 0;
+    ProcessRecordCB callback = [](PerfEventRecord&) { return true; };
+    EXPECT_TRUE(reader.SMOReadRecordByAttr(callback, buf.data(), remainingSize, recordNumber,
+        &reader.vecAttr_[0].attr));
+    EXPECT_EQ(remainingSize, 0u);
+    EXPECT_EQ(ftell(fp), static_cast<long>(recordSize + 1));
+    EXPECT_EQ(buf[recordSize], 0x5a);
 }
 } // namespace HiPerf
 } // namespace Developtools

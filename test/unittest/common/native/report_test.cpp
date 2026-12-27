@@ -16,6 +16,7 @@
 #include "report_test.h"
 
 #include <bitset>
+#include <type_traits>
 #include <sys/ioctl.h>
 
 using namespace testing::ext;
@@ -1511,6 +1512,41 @@ HWTEST_F(ReportTest, OutputStdContentDiffMatchedBelowLimit, TestSize.Level1)
     EXPECT_NE(out.find("funcY"), std::string::npos);
     fclose(report_->output_);
     report_->output_ = nullptr;
+}
+
+HWTEST_F(ReportTest, ReportStringStorageKeepsViewsAlive, TestSize.Level1)
+{
+    static_assert(std::is_same_v<decltype(ReportItem::comm_), std::string_view>);
+    static_assert(std::is_same_v<decltype(ReportItem::dso_), std::string_view>);
+    static_assert(std::is_same_v<decltype(ReportItem::fromDso_), std::string_view>);
+    static_assert(std::is_same_v<decltype(ReportItem::fromFunc_), std::string_view>);
+    static_assert(std::is_same_v<decltype(ReportItem::func_), std::string_view>);
+
+    std::string comm = "thread";
+    std::string dsoStorage = "lib.so";
+    std::string funcStorage = "Function";
+    const std::string& storedComm = report_->HoldString(comm);
+    const std::string& storedDso = report_->HoldString(dsoStorage);
+    const std::string& storedFunc = report_->HoldString(funcStorage);
+    ReportItem item(TEST_PID, TEST_TID, storedComm, storedDso, storedFunc, 0x1000, 1);
+    item.fromDso_ = storedDso;
+    item.fromFunc_ = storedFunc;
+    const char* commData = item.comm_.data();
+
+    comm = "changed";
+    dsoStorage = "changed";
+    funcStorage = "changed";
+    constexpr size_t extraStringCount = 128;
+    for (size_t i = 0; i < extraStringCount; i++) {
+        report_->HoldString(std::to_string(i));
+    }
+    EXPECT_EQ(item.comm_, "thread");
+    EXPECT_EQ(item.dso_, "lib.so");
+    EXPECT_EQ(item.fromDso_, "lib.so");
+    EXPECT_EQ(item.fromFunc_, "Function");
+    EXPECT_EQ(item.func_, "Function");
+    EXPECT_EQ(item.comm_.data(), commData);
+    EXPECT_EQ(report_->HoldString("lib.so").data(), storedDso.data());
 }
 } // namespace HiPerf
 } // namespace Developtools

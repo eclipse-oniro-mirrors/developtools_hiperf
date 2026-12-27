@@ -214,6 +214,8 @@ constexpr const int COMPRESS_READ_BUF_SIZE = 4096;
 bool CompressFile(const std::string &dataFile, const std::string &destFile);
 // uncompress specified gzip file into dataFile
 bool UncompressFile(const std::string &gzipFile, const std::string &dataFile);
+// uncompress into an exclusively created file unlinked at once, read via the FILE*
+FILE *UncompressFileToAnonymous(const std::string &gzipFile, const std::string &dataFile);
 
 template<typename... VA>
 std::string StringPrintf(const char *stringFormat, VA... args)

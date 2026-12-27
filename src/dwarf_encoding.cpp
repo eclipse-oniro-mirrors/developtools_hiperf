@@ -20,6 +20,10 @@
 namespace OHOS {
 namespace Developtools {
 namespace HiPerf {
+namespace {
+constexpr dw_encode_t DW_ENCODE_FORMAT_MASK = 0x0f;
+}
+
 DwarfEncoding::DwarfEncoding(dw_encode_t dw, const unsigned char *&data, uint64_t vaddrBase,
                              uint64_t vaddrPC, uint64_t vaddrText)
     : dw_(dw), data_(data), vaddrBase_(vaddrBase), vaddrPC_(vaddrPC), vaddrText_(vaddrText)
@@ -62,6 +66,23 @@ size_t DwarfEncoding::GetSize() const
         return 0;
     }
     return it->second;
+}
+
+size_t DwarfEncoding::GetReadSize(dw_encode_t dw)
+{
+    switch (dw & DW_ENCODE_FORMAT_MASK) {
+        case DW_EH_PE_udata2:
+        case DW_EH_PE_sdata2:
+            return sizeof(uint16_t);
+        case DW_EH_PE_udata4:
+        case DW_EH_PE_sdata4:
+            return sizeof(uint32_t);
+        case DW_EH_PE_udata8:
+        case DW_EH_PE_sdata8:
+            return sizeof(uint64_t);
+        default:
+            return 0;
+    }
 }
 
 uint64_t DwarfEncoding::GetValue() const

@@ -155,6 +155,10 @@ const char *ReportGetBuildId(const char *elfPath)
 {
     static std::string buildId; // static for hold the c_str buffer
     buildId.clear();
+    if (elfPath == nullptr) {
+        HLOGW("elfPath is nullptr.");
+        return buildId.c_str();
+    }
     std::string path(elfPath);
     RegularElfFactory elfFactory(path);
     std::shared_ptr<DfxElf> elfFile = elfFactory.Create();
@@ -164,6 +168,10 @@ const char *ReportGetBuildId(const char *elfPath)
 
 const char *ReportGetElfArch(const char *elfPath)
 {
+    if (elfPath == nullptr) {
+        HLOGW("elfPath is nullptr.");
+        return "unknown";
+    }
     RegularElfFactory elfFactory(elfPath);
     std::shared_ptr<DfxElf> elfFile = elfFactory.Create();
     const char *machineName = "unknown";
