@@ -885,7 +885,7 @@ void SubCommandStat::InitControlCommandHandlerMap()
 {
     controlCommandHandlerMap_.clear();
     controlCommandHandlerMap_.emplace(HiperfClient::REPLY_START, ControlCommandHandler{
-        std::bind(&PerfEvents::EnableTracking, &perfEvents_)
+        std::bind(&PerfEvents::EnableTracking, &perfEvents_, true)
     });
 
     controlCommandHandlerMap_.emplace(HiperfClient::REPLY_CHECK, ControlCommandHandler{

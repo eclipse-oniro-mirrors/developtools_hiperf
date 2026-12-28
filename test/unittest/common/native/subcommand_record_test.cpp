@@ -16,12 +16,15 @@
 #include "subcommand_record_test.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cinttypes>
+#include <csignal>
 #include <sched.h>
 #include <sstream>
 #include <sys/stat.h>
 #include <sys/utsname.h>
+#include <sys/wait.h>
 #include <thread>
 #include <poll.h>
 #include <unistd.h>
@@ -45,6 +48,66 @@ namespace HiPerf {
 static const std::string TEST_FILE = "/data/local/tmp/perf.data";
 const std::string PERF_CPU_TIME_MAX_PERCENT = "/proc/sys/kernel/perf_cpu_time_max_percent";
 static const std::chrono::milliseconds CONTROL_WAITREPY_TOMEOUT = 2ms;
+static constexpr pid_t INVALID_RESUME_PID = 100000000;
+static constexpr int MAX_CHILD_WAIT_COUNT = 500;
+
+static bool WaitForChild(pid_t pid, int &status, int options)
+{
+    for (int i = 0; i < MAX_CHILD_WAIT_COUNT; ++i) {
+        pid_t result = waitpid(pid, &status, options | WNOHANG);
+        if (result == pid) {
+            return true;
+        }
+        if (result == -1 && errno != EINTR) {
+            return false;
+        }
+        std::this_thread::sleep_for(10ms);
+    }
+    return false;
+}
+
+static pid_t ForkStoppedChild()
+{
+    pid_t pid = fork();
+    if (pid == 0) {
+        (void)raise(SIGSTOP);
+        _exit(0);
+    }
+    return pid;
+}
+
+class ChildProcessGuard {
+public:
+    explicit ChildProcessGuard(const std::vector<pid_t> &pids) : pids_(pids) {}
+    ~ChildProcessGuard()
+    {
+        for (pid_t pid : pids_) {
+            if (pid <= 0) {
+                continue;
+            }
+            int status = 0;
+            pid_t result;
+            do {
+                result = waitpid(pid, &status, WNOHANG);
+            } while (result == -1 && errno == EINTR);
+            if (result != 0) {
+                continue;
+            }
+            (void)kill(pid, SIGKILL);
+            do {
+                result = waitpid(pid, &status, 0);
+            } while (result == -1 && errno == EINTR);
+        }
+    }
+
+    void Release(pid_t pid)
+    {
+        pids_.erase(std::remove(pids_.begin(), pids_.end(), pid), pids_.end());
+    }
+
+private:
+    std::vector<pid_t> pids_;
+};
 
 class SubCommandRecordTest : public testing::Test {
 public:
@@ -1928,6 +1991,299 @@ HWTEST_F(SubCommandRecordTest, CheckBacktrackOption, TestSize.Level1)
 
     record.clockId_ = "boottime";
     EXPECT_EQ(record.CheckBacktrackOption(), true);
+}
+
+/**
+ * @tc.name: CheckResumeOptionTargetMatrix
+ * @tc.desc: Test --resume target option validation
+ * @tc.type: FUNC
+ */
+HWTEST_F(SubCommandRecordTest, CheckResumeOptionTargetMatrix, TestSize.Level3)
+{
+    StdoutRecord stdoutRecord;
+    stdoutRecord.Start();
+
+    SubCommandRecord record;
+    record.resumeTarget_ = true;
+    record.selectPids_ = {1};
+    EXPECT_EQ(record.CheckResumeOption(), true);
+
+    record.selectPids_.clear();
+    record.appPackage_ = "app";
+    EXPECT_EQ(record.CheckResumeOption(), true);
+
+    record.appPackage_.clear();
+    EXPECT_EQ(record.CheckResumeOption(), false);
+
+    record.selectTids_ = {2};
+    EXPECT_EQ(record.CheckResumeOption(), false);
+
+    record.selectPids_ = {1};
+    EXPECT_EQ(record.CheckResumeOption(), false);
+
+    record.selectTids_.clear();
+    record.targetSystemWide_ = true;
+    EXPECT_EQ(record.CheckResumeOption(), false);
+
+    record.targetSystemWide_ = false;
+    record.trackedCommand_ = {"ls"};
+    EXPECT_EQ(record.CheckResumeOption(), false);
+
+    record.resumeTarget_ = false;
+    EXPECT_EQ(record.CheckResumeOption(), true);
+}
+
+/**
+ * @tc.name: CheckResumeOptionConflictMatrix
+ * @tc.desc: Test --resume conflicts with delayed start and data limit options
+ * @tc.type: FUNC
+ */
+HWTEST_F(SubCommandRecordTest, CheckResumeOptionConflictMatrix, TestSize.Level3)
+{
+    StdoutRecord stdoutRecord;
+    stdoutRecord.Start();
+
+    SubCommandRecord record;
+    record.resumeTarget_ = true;
+    record.selectPids_ = {1};
+
+    record.restart_ = true;
+    record.appPackage_ = "app";
+    record.selectPids_.clear();
+    EXPECT_EQ(record.CheckResumeOption(), true);
+    record.restart_ = false;
+    record.appPackage_.clear();
+    record.selectPids_ = {1};
+
+    record.controlCmd_ = "prepare";
+    EXPECT_EQ(record.CheckResumeOption(), true);
+    record.controlCmd_ = "start";
+    EXPECT_EQ(record.CheckResumeOption(), false);
+    record.controlCmd_.clear();
+
+    record.clientPipeInput_ = 0;
+    EXPECT_EQ(record.CheckResumeOption(), false);
+    record.clientPipeInput_ = -1;
+
+    record.clientPipeOutput_ = 0;
+    EXPECT_EQ(record.CheckResumeOption(), false);
+    record.clientPipeOutput_ = -1;
+
+    record.backtrack_ = true;
+    EXPECT_EQ(record.CheckResumeOption(), false);
+    record.backtrack_ = false;
+
+    record.dataSizeLimit_ = 1;
+    EXPECT_EQ(record.CheckResumeOption(), false);
+    record.dataSizeLimit_ = 0;
+    EXPECT_EQ(record.CheckResumeOption(), true);
+}
+
+/**
+ * @tc.name: ParseOptionResumeValidation
+ * @tc.desc: Test --resume validation through the complete option parser
+ * @tc.type: FUNC
+ */
+HWTEST_F(SubCommandRecordTest, ParseOptionResumeValidation, TestSize.Level3)
+{
+    StdoutRecord stdoutRecord;
+    stdoutRecord.Start();
+
+    SubCommandRecord tidRecord;
+    std::vector<std::string> tidArgs = {
+        "--resume", "-p", std::to_string(getpid()), "-t", std::to_string(gettid())};
+    EXPECT_EQ(tidRecord.ParseOption(tidArgs), false);
+
+    SubCommandRecord noTargetRecord;
+    std::vector<std::string> noTargetArgs = {"--resume"};
+    EXPECT_EQ(noTargetRecord.ParseOption(noTargetArgs), false);
+
+    SubCommandRecord dataLimitRecord;
+    std::vector<std::string> dataLimitArgs = {
+        "--resume", "-p", std::to_string(getpid()), "--data-limit", "1K"};
+    EXPECT_EQ(dataLimitRecord.ParseOption(dataLimitArgs), false);
+}
+
+/**
+ * @tc.name: CheckTargetAndAppResumeFailure
+ * @tc.desc: Test target failure is returned for --resume without control
+ * @tc.type: FUNC
+ */
+HWTEST_F(SubCommandRecordTest, CheckTargetAndAppResumeFailure, TestSize.Level3)
+{
+    StdoutRecord stdoutRecord;
+    stdoutRecord.Start();
+
+    SubCommandRecord record;
+    record.resumeTarget_ = true;
+    record.selectPids_ = {getpid()};
+    record.excludeTidArgs_ = {1};
+    record.excludeThreadNameArgs_ = {"thread"};
+    EXPECT_EQ(record.CheckTargetAndApp(), HiperfError::CHECK_OPTION_PID_FAIL);
+}
+
+/**
+ * @tc.name: ResumeTargetProcessEmptyAndMissing
+ * @tc.desc: Test --resume rejects empty and missing target processes
+ * @tc.type: FUNC
+ */
+HWTEST_F(SubCommandRecordTest, ResumeTargetProcessEmptyAndMissing, TestSize.Level3)
+{
+    SubCommandRecord record;
+    StdoutRecord stdoutRecord;
+    stdoutRecord.Start();
+    EXPECT_EQ(record.ResumeTargetProcess(), false);
+    std::string output = stdoutRecord.Stop();
+    EXPECT_NE(output.find("no target process to resume"), std::string::npos);
+    EXPECT_EQ(output.find("Target process resumed."), std::string::npos);
+
+    record.originalPids_ = {INVALID_RESUME_PID};
+    stdoutRecord.Start();
+    EXPECT_EQ(record.ResumeTargetProcess(), false);
+    output = stdoutRecord.Stop();
+    EXPECT_NE(output.find("last error"), std::string::npos);
+}
+
+/**
+ * @tc.name: ResumeTargetProcessStoppedChildren
+ * @tc.desc: Test --resume continues multiple stopped child processes
+ * @tc.type: FUNC
+ */
+HWTEST_F(SubCommandRecordTest, ResumeTargetProcessStoppedChildren, TestSize.Level1)
+{
+    pid_t first = ForkStoppedChild();
+    ASSERT_GT(first, 0);
+    pid_t second = ForkStoppedChild();
+    if (second < 0) {
+        (void)kill(first, SIGKILL);
+        (void)waitpid(first, nullptr, 0);
+        FAIL() << "Fork second test process failed";
+        return;
+    }
+    ChildProcessGuard guard({first, second});
+    int status = 0;
+    ASSERT_TRUE(WaitForChild(first, status, WUNTRACED));
+    ASSERT_TRUE(WIFSTOPPED(status));
+    ASSERT_TRUE(WaitForChild(second, status, WUNTRACED));
+    ASSERT_TRUE(WIFSTOPPED(status));
+
+    SubCommandRecord record;
+    record.originalPids_ = {first, second};
+    record.selectPids_ = {first, second, INVALID_RESUME_PID};
+    EXPECT_EQ(record.ResumeTargetProcess(), true);
+
+    ASSERT_TRUE(WaitForChild(first, status, 0));
+    EXPECT_TRUE(WIFEXITED(status));
+    EXPECT_EQ(WEXITSTATUS(status), 0);
+    guard.Release(first);
+    ASSERT_TRUE(WaitForChild(second, status, 0));
+    EXPECT_TRUE(WIFEXITED(status));
+    EXPECT_EQ(WEXITSTATUS(status), 0);
+    guard.Release(second);
+}
+
+/**
+ * @tc.name: ResumeTargetProcessResumeWaitFlow
+ * @tc.desc: Test resume logging, one-second delay, and SIGCONT ordering
+ * @tc.type: FUNC
+ */
+HWTEST_F(SubCommandRecordTest, ResumeTargetProcessResumeWaitFlow, TestSize.Level1)
+{
+    pid_t child = ForkStoppedChild();
+    ASSERT_GT(child, 0);
+    ChildProcessGuard guard({child});
+    int status = 0;
+    ASSERT_TRUE(WaitForChild(child, status, WUNTRACED));
+    ASSERT_TRUE(WIFSTOPPED(status));
+
+    SubCommandRecord record;
+    record.resumeTarget_ = true;
+    record.restart_ = false;
+    record.originalPids_ = {child};
+    StdoutRecord stdoutRecord;
+    stdoutRecord.Start();
+    const auto startTime = std::chrono::steady_clock::now();
+    EXPECT_EQ(record.ResumeTargetProcess(), true);
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - startTime);
+    std::string output = stdoutRecord.Stop();
+
+    EXPECT_GE(elapsed.count(), 900);
+    size_t waitPos = output.find("wait 1s for target process to enter SIGSTOP state");
+    size_t sigcontPos = output.find("send SIGCONT to target process");
+    size_t resumedPos = output.find("Target process resumed.");
+    ASSERT_NE(waitPos, std::string::npos);
+    ASSERT_NE(sigcontPos, std::string::npos);
+    ASSERT_NE(resumedPos, std::string::npos);
+    EXPECT_LT(waitPos, sigcontPos);
+    EXPECT_LT(sigcontPos, resumedPos);
+
+    ASSERT_TRUE(WaitForChild(child, status, 0));
+    EXPECT_TRUE(WIFEXITED(status));
+    EXPECT_EQ(WEXITSTATUS(status), 0);
+    guard.Release(child);
+}
+
+/**
+ * @tc.name: ResumeTargetProcessPartialFailure
+ * @tc.desc: Test --resume reports errors after resuming remaining targets
+ * @tc.type: FUNC
+ */
+HWTEST_F(SubCommandRecordTest, ResumeTargetProcessPartialFailure, TestSize.Level1)
+{
+    pid_t child = ForkStoppedChild();
+    ASSERT_GT(child, 0);
+    ChildProcessGuard guard({child});
+    int status = 0;
+    ASSERT_TRUE(WaitForChild(child, status, WUNTRACED));
+    ASSERT_TRUE(WIFSTOPPED(status));
+
+    SubCommandRecord record;
+    record.originalPids_ = {child, INVALID_RESUME_PID};
+    StdoutRecord stdoutRecord;
+    stdoutRecord.Start();
+    EXPECT_EQ(record.ResumeTargetProcess(), false);
+    std::string output = stdoutRecord.Stop();
+    EXPECT_NE(output.find("resumed 1 process(es)"), std::string::npos);
+    EXPECT_NE(output.find("last error"), std::string::npos);
+
+    ASSERT_TRUE(WaitForChild(child, status, 0));
+    EXPECT_TRUE(WIFEXITED(status));
+    EXPECT_EQ(WEXITSTATUS(status), 0);
+    guard.Release(child);
+}
+
+/**
+ * @tc.name: StartTrackingFailureCleanup
+ * @tc.desc: Test record resources and output are cleaned after start callback failure
+ * @tc.type: FUNC
+ */
+HWTEST_F(SubCommandRecordTest, StartTrackingFailureCleanup, TestSize.Level1)
+{
+    const std::string fileName =
+        "/data/local/tmp/hiperf_resume_failure_" + std::to_string(getpid()) + ".data";
+    SubCommandRecord record;
+    record.outputFilename_ = fileName;
+    record.fileWriter_ = std::make_unique<PerfFileWriter>();
+    ASSERT_TRUE(record.fileWriter_->Open(fileName));
+    record.perfEvents_.prepared_ = true;
+    record.perfEvents_.pids_ = {getpid()};
+    record.perfEvents_.timeOut_ = std::chrono::milliseconds::zero();
+    record.perfEvents_.eventGroupItem_.emplace_back();
+    record.perfEvents_.eventGroupItem_[0].eventItems.emplace_back();
+    record.perfEvents_.SetRecordCallBack([](PerfEventRecord &record) -> bool {
+        return true;
+    });
+    record.perfEvents_.SetStartCallBack([]() -> bool {
+        return false;
+    });
+
+    EXPECT_EQ(record.StartSamplingAndFile(), HiperfError::START_TRACKING_FAIL);
+    EXPECT_EQ(record.fileWriter_, nullptr);
+    EXPECT_EQ(access(fileName.c_str(), F_OK), -1);
+    EXPECT_EQ(record.perfEvents_.recordBuf_, nullptr);
+    EXPECT_FALSE(record.perfEvents_.startedTracking_.load());
+    EXPECT_TRUE(record.perfEvents_.eventGroupItem_.empty());
 }
 
 /**

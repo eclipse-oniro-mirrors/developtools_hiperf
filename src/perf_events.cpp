@@ -806,6 +806,19 @@ void PerfEvents::DisableTrackingStep()
     RecoverCaptureSig();
 }
 
+bool PerfEvents::HandleStartCallBackFailure()
+{
+    HLOGE("StartCallBack failed.");
+    HIPERF_HILOGE(MODULE_DEFAULT, "StartTracking StartCallBack failed.");
+    g_trackRunning.store(false);
+    DisableTrackingStep();
+    if (recordCallBack_) {
+        WaitRecordThread();
+    }
+    startedTracking_.store(false, std::memory_order_release);
+    return false;
+}
+
 bool PerfEvents::StartTracking(const bool immediately)
 {
     if (!prepared_) {
@@ -820,7 +833,7 @@ bool PerfEvents::StartTracking(const bool immediately)
     HIPERF_HILOGI(MODULE_DEFAULT, "StartTracking step: 1. enable event");
     trackingStartTime_ = steady_clock::now();
     if (immediately) {
-        if (!EnableTracking()) {
+        if (!EnableTracking(false)) {
             HLOGE("PerfEvents::EnableTracking() failed");
             return false;
         }
@@ -832,6 +845,9 @@ bool PerfEvents::StartTracking(const bool immediately)
     if (!SetupTrackingState()) {
         HLOGE("SetupTrackingState failed.");
         return false;
+    }
+    if (immediately && startCallBack_ && !startCallBack_()) {
+        return HandleStartCallBackFailure();
     }
     HLOGD("step: 2. thread loop");
     HIPERF_HILOGI(MODULE_DEFAULT, "StartTracking step: 2. thread loop");
@@ -899,7 +915,27 @@ bool PerfEvents::OutputTracking()
     return true;
 }
 
-bool PerfEvents::EnableTracking()
+bool PerfEvents::StartTrackedCommand()
+{
+    if (!trackedCommand_ || trackedCommand_->GetState() == TrackedCommand::State::COMMAND_STARTED) {
+        return true;
+    }
+    if (trackedCommand_->GetState() != TrackedCommand::State::COMMAND_WAITING) {
+        return false;
+    }
+    if (trackedCommand_->StartCommand()) {
+        return true;
+    }
+    int wstatus;
+    if (!trackedCommand_->WaitCommand(wstatus)) {
+        trackedCommand_->Stop();
+    }
+    std::string commandName = trackedCommand_->GetCommandName();
+    printf("failed to execute command: %zu: %s\n", commandName.size(), commandName.c_str());
+    return false;
+}
+
+bool PerfEvents::EnableTracking(const bool invokeStartCallback)
 {
     bool expected = false;
     if (!startedTracking_.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
@@ -910,24 +946,14 @@ bool PerfEvents::EnableTracking()
         HLOGEP("PerfEvents::PerfEventsEnable() failed");
         return false;
     }
-
-    if (trackedCommand_) {
-        // start tracked Command
-        if (trackedCommand_->GetState() == TrackedCommand::State::COMMAND_WAITING) {
-            if (!trackedCommand_->StartCommand()) {
-                int wstatus;
-                if (!trackedCommand_->WaitCommand(wstatus)) {
-                    trackedCommand_->Stop();
-                }
-                std::string commandName = trackedCommand_->GetCommandName();
-                printf("failed to execute command: %zu: %s\n", commandName.size(), commandName.c_str());
-                startedTracking_.store(false, std::memory_order_release);
-                return false;
-            }
-        } else if (trackedCommand_->GetState() != TrackedCommand::State::COMMAND_STARTED) {
-            startedTracking_.store(false, std::memory_order_release);
-            return false;
-        }
+    if (!StartTrackedCommand()) {
+        startedTracking_.store(false, std::memory_order_release);
+        return false;
+    }
+    if (invokeStartCallback && startCallBack_ && !startCallBack_()) {
+        startedTracking_.store(false, std::memory_order_release);
+        g_trackRunning.store(false);
+        return false;
     }
     return true;
 }
@@ -1185,6 +1211,11 @@ void PerfEvents::SetStatReportFd(FILE* reportPtr)
 void PerfEvents::SetRecordCallBack(const RecordCallBack recordCallBack)
 {
     recordCallBack_ = recordCallBack;
+}
+
+void PerfEvents::SetStartCallBack(const StartCallBack startCallBack)
+{
+    startCallBack_ = startCallBack;
 }
 
 inline void PerfEvents::PutAllCpus()

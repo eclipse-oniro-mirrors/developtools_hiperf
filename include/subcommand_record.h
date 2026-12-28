@@ -202,6 +202,15 @@ public:
         "   --restart\n"
         "         Collect performance counter information of application startup.\n"
         "         Record will exit if the process is not started within 30 seconds.\n"
+        "   --resume\n"
+        "         Send SIGCONT to the target process after hiperf is ready to sample.\n"
+        "         Used for application snapshot sampling: the application stops itself with SIGSTOP\n"
+        "         before it starts running, then hiperf attaches to it and resumes it, so that the\n"
+        "         call stack of the application startup stage can be collected.\n"
+        "         Must be used with -p or --app, conflicts with -a, -t, --backtrack,\n"
+        "         --data-limit, --pipe_input and --pipe_output. Only --control prepare is supported.\n"
+        "         Can be used with --restart. In this mode, waits 1 second after perf events\n"
+        "         are ready, then sends SIGCONT to the restarted application.\n"
         "   --verbose\n"
         "         Show more detailed reports.\n"
         "   --control <command>\n"
@@ -290,6 +299,7 @@ private:
     std::vector<pid_t> originalPids_ = {};
     std::vector<pid_t> inputPidTidArgs_ = {};
     bool restart_ = false;
+    bool resumeTarget_ = false;
     std::vector<std::string> selectEvents_ = {};
     std::vector<std::string> addCounters_ = {};
     std::vector<std::vector<std::string>> selectGroups_ = {};
@@ -454,6 +464,8 @@ private:
     bool CheckReportOption();
     bool CheckBacktrackOption();
     bool CheckSpeOption();
+    bool CheckResumeOption();
+    bool ResumeTargetProcess();
     bool IsAppRestarted();
     bool CheckAppRestart();
     pid_t GetPidFromAppPackage(const pid_t oldPid, const uint64_t waitAppTimeOut);
