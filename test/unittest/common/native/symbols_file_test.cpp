@@ -1291,6 +1291,28 @@ HWTEST_F(SymbolsFileTest, HapFileIsAbcExcludesExecMap, TestSize.Level1)
     }
     SymbolsFile::onRecording_ = previousRecording;
 }
+
+/**
+ * @tc.name: HapFileIsAbcSupportsAnonArkTsCode
+ * @tc.desc: Test anonymous ArkTS code maps use file-based abc symbolization
+ * @tc.type: FUNC
+ */
+HWTEST_F(SymbolsFileTest, HapFileIsAbcSupportsAnonArkTsCode, TestSize.Level1)
+{
+    const bool previousRecording = SymbolsFile::onRecording_;
+    SymbolsFile::onRecording_ = true;
+    const std::string filename = "[anon:ArkTS Code:/system/etc/abc/arkui/node.abc]";
+    auto symbolsFile = SymbolsFile::CreateSymbolsFile(filename, getpid());
+    ASSERT_NE(symbolsFile, nullptr);
+    ASSERT_EQ(symbolsFile->symbolFileType_, SYMBOL_HAP_FILE);
+
+    auto map = std::make_shared<DfxMap>(0x1000, 0x2000, 0, PROT_READ | PROT_EXEC, filename);
+    symbolsFile->SetMapsInfo(map);
+    EXPECT_TRUE(symbolsFile->LoadDebugInfo(map, ""));
+    EXPECT_TRUE(symbolsFile->LoadSymbols(map, ""));
+    EXPECT_TRUE(symbolsFile->IsAbc());
+    SymbolsFile::onRecording_ = previousRecording;
+}
 #endif
 
 /**
