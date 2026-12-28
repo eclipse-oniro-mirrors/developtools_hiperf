@@ -16,6 +16,7 @@
 #include "record_processor_test.h"
 
 #include <gtest/gtest.h>
+#include <sys/mman.h>
 
 #include "symbols_file_test.h"
 
@@ -85,6 +86,57 @@ HWTEST_F(RecordProcessorTest, UpdateFromRecordComm, TestSize.Level1)
 
     EXPECT_NE(threadManager_->GetThreads().find(1), threadManager_->GetThreads().end());
     EXPECT_NE(threadManager_->GetThreads().find(2), threadManager_->GetThreads().end());
+}
+
+/**
+ * @tc.name: UpdateProcessSmoInfoWithInvalidElf
+ * @tc.desc: Test UpdateProcessSmoInfo with an unavailable ELF file
+ * @tc.type: FUNC
+ */
+HWTEST_F(RecordProcessorTest, UpdateProcessSmoInfoWithInvalidElf, TestSize.Level1)
+{
+    VirtualThread thread(1, symbolsFiles_);
+    ASSERT_NE(thread.CreateMapItem("/data/storage/libadlt_app.so", 0x1000, 0x1000, 0), nullptr);
+    EXPECT_FALSE(smoProcessor_->UpdateProcessSmoInfo(thread));
+}
+
+/**
+ * @tc.name: UpdateProcessSmoInfoWithNullMap
+ * @tc.desc: Test UpdateProcessSmoInfo with a null map
+ * @tc.type: FUNC
+ */
+HWTEST_F(RecordProcessorTest, UpdateProcessSmoInfoWithNullMap, TestSize.Level1)
+{
+    VirtualThread thread(1, symbolsFiles_);
+    auto& maps = const_cast<std::vector<std::shared_ptr<DfxMap>>&>(thread.GetMaps());
+    maps.emplace_back(nullptr);
+    EXPECT_FALSE(smoProcessor_->UpdateProcessSmoInfo(thread));
+}
+
+/**
+ * @tc.name: UpdateProcessSymbolsWithNullMap
+ * @tc.desc: Test UpdateProcessSymbols with a null map
+ * @tc.type: FUNC
+ */
+HWTEST_F(RecordProcessorTest, UpdateProcessSymbolsWithNullMap, TestSize.Level1)
+{
+    VirtualThread thread(1, symbolsFiles_);
+    auto& maps = const_cast<std::vector<std::shared_ptr<DfxMap>>&>(thread.GetMaps());
+    maps.emplace_back(nullptr);
+    recordProcessor_->UpdateProcessSymbols(thread, 1);
+    EXPECT_EQ(maps.size(), 1u);
+}
+
+/**
+ * @tc.name: CheckValidSandBoxMmapWithoutPreviousMap
+ * @tc.desc: Test an executable container mmap without a previous segment
+ * @tc.type: FUNC
+ */
+HWTEST_F(RecordProcessorTest, CheckValidSandBoxMmapWithoutPreviousMap, TestSize.Level1)
+{
+    PerfRecordMmap2 record(false, 1, 1, 0x2000, 0x1000, 0x1000, 0, 0, 0, PROT_EXEC, 0,
+                           "/proc/1/root/data/storage/el1/bundle/entry.hap");
+    EXPECT_FALSE(recordProcessor_->CheckValidSandBoxMmap(record));
 }
 
 } // namespace HiPerf

@@ -162,19 +162,25 @@ const char *ReportGetBuildId(const char *elfPath)
     std::string path(elfPath);
     RegularElfFactory elfFactory(path);
     std::shared_ptr<DfxElf> elfFile = elfFactory.Create();
+    if (elfFile == nullptr) {
+        return buildId.c_str();
+    }
     buildId = elfFile->GetBuildId();
     return buildId.c_str();
 }
 
 const char *ReportGetElfArch(const char *elfPath)
 {
+    const char *machineName = "unknown";
     if (elfPath == nullptr) {
         HLOGW("elfPath is nullptr.");
-        return "unknown";
+        return machineName;
     }
     RegularElfFactory elfFactory(elfPath);
     std::shared_ptr<DfxElf> elfFile = elfFactory.Create();
-    const char *machineName = "unknown";
+    if (elfFile == nullptr) {
+        return machineName;
+    }
     switch (elfFile->GetArchType()) {
         case ArchType::ARCH_ARM:
             machineName = "arm";
@@ -197,13 +203,14 @@ const char *ReportGetElfArch(const char *elfPath)
 
 int Dump(const char *stringArgs)
 {
+    if (stringArgs == nullptr) {
+        return -1;
+    }
     std::unique_ptr<SubCommandDump> dump = std::make_unique<SubCommandDump>();
     printf("dump the file, args: '%s'\n", stringArgs);
-    if (stringArgs != nullptr) {
-        auto args = StringSplit(stringArgs, " ");
-        if (dump->ParseOption(args)) {
-            return dump->OnSubCommand(args) == HiperfError::NO_ERR ? 0 : -1;
-        }
+    auto args = StringSplit(stringArgs, " ");
+    if (dump->ParseOption(args)) {
+        return dump->OnSubCommand(args) == HiperfError::NO_ERR ? 0 : -1;
     }
     return -1;
 }

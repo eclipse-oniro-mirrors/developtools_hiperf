@@ -66,10 +66,19 @@ void SmoProcessor::UpdateSmoList(const VirtualThread& thread,
                                  std::vector<std::string>& filePathList)
 {
     for (auto& dfxMap : thread.GetMaps()) {
+        if (dfxMap == nullptr) {
+            HLOGW("skip null map when updating SMO list");
+            continue;
+        }
         if (MERGED_SO_NAMES.find(dfxMap->name.substr(dfxMap->name.rfind('/') + 1)) != MERGED_SO_NAMES.end() &&
             savedSmoPathList_.find(dfxMap->name) == savedSmoPathList_.end()) {
+            auto elf = GetElfByMap(dfxMap);
+            if (elf == nullptr) {
+                HLOGW("failed to get ELF for SMO file: %s", dfxMap->name.c_str());
+                continue;
+            }
             filePathList.push_back(dfxMap->name);
-            elfList.push_back(GetElfByMap(dfxMap));
+            elfList.push_back(elf);
             savedSmoPathList_.insert(dfxMap->name);
         }
     }

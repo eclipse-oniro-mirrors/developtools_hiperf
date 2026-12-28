@@ -302,6 +302,10 @@ protected:
                 HLOGW("map should not be nullptr.");
                 return false;
             }
+            if (map->prevMap == nullptr) {
+                HLOGW("map prevMap should not be nullptr.");
+                return false;
+            }
             map->name = filePath_;
             map->elf = elfFile_;
             map->prevMap->name = filePath_;
@@ -1875,6 +1879,9 @@ static bool IsCJFile(const std::string& filepath)
     }
     RegularElfFactory elfFactory(filepath);
     std::shared_ptr<DfxElf> elfFile_ = elfFactory.Create();
+    if (elfFile_ == nullptr) {
+        return false;
+    }
     ShdrInfo shinfo;
     if (elfFile_->GetSectionInfo(shinfo, ".cjmetadata")) {
         return true;

@@ -988,6 +988,7 @@ HWTEST_F(SymbolsFileTest, CreateCJSymbolsFile2, TestSize.Level1)
     std::filesystem::path cjPath(cjLibPath);
     auto file = SymbolsFile::CreateSymbolsFile(cjLibPath);
     EXPECT_NE(file, nullptr);
+    EXPECT_EQ(file->symbolFileType_, SYMBOL_ELF_FILE);
 }
 
 /**

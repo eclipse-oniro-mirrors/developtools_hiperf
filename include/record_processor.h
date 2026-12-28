@@ -69,7 +69,7 @@ private:
     void UpdateSandBoxThreadMaps(std::unique_ptr<SymbolsFile>& symFile,
                                  std::shared_ptr<DfxMap>& curMap,
                                  std::shared_ptr<DfxMap>& prevMap,
-                                 PerfRecordMmap2& record);
+                                 PerfRecordMmap2& record, const bool isHapContainer);
     bool UpdateHapSymbols(const std::shared_ptr<DfxMap>& map);
 
     ThreadManager& threadManager_;

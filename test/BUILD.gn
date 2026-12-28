@@ -144,6 +144,7 @@ ohos_unittest("hiperf_unittest") {
     "config_policy:configpolicy_util",
     "faultloggerd:libdfx_dumpcatcher",
     "faultloggerd:libunwinder",
+    "faultloggerd:unwinder_host",
     "googletest:gmock",
     "hilog:libhilog",
     "hisysevent:libhisysevent",
