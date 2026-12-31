@@ -370,7 +370,7 @@ public:
        3. PrepareTracking
        4. StartTracking (blocking...)
     */
-    bool EnableTracking();
+    bool EnableTracking(const bool invokeStartCallback = true);
     bool IsTrackRunning();
     bool IsOutputTracking();
     void SetOutputTrackingStatus(const bool status);
@@ -463,9 +463,13 @@ public:
     using StatCallBack =
         std::function<void(const std::map<std::string, std::unique_ptr<PerfEvents::CountEvent>> &, FILE*)>;
     using RecordCallBack = std::function<bool(PerfEventRecord&)>;
+    // invoked after events are enabled and tracking is ready, before records are read.
+    // return false to abort the tracking.
+    using StartCallBack = std::function<bool()>;
 
     void SetStatCallBack(const StatCallBack reportCallBack);
     void SetRecordCallBack(const RecordCallBack recordCallBack);
+    void SetStartCallBack(const StartCallBack startCallBack);
     void SetStatReportFd(FILE* reportPtr);
     void GetLostSamples(size_t &lostSamples, size_t &lostNonSamples)
     {
@@ -590,6 +594,8 @@ private:
     size_t CalcBufferSize();
     bool PrepareRecordThread();
     void WaitRecordThread();
+    bool HandleStartCallBackFailure();
+    bool StartTrackedCommand();
     bool HaveTargetsExit(const std::chrono::steady_clock::time_point &startTime);
     void ExitReadRecordBufThread();
     bool GetStat(const std::chrono::steady_clock::time_point &startTime,
@@ -701,6 +707,7 @@ private:
 
     StatCallBack reportCallBack_;
     RecordCallBack recordCallBack_;
+    StartCallBack startCallBack_;
 
     void LoadTracepointEventTypesFromSystem();
     bool PerfEventsEnable(const bool);

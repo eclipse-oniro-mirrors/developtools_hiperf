@@ -711,6 +711,95 @@ HWTEST_F(PerfEventsTest, CallChainAndStackPosWithSampleRead, TestSize.Level2)
     EXPECT_EQ(readSize, static_cast<size_t>(5 * sizeof(uint64_t)));
     EXPECT_EQ(event.GetStackSizePosInSampleRecord(mmapFd), readSize);
 }
+
+HWTEST_F(PerfEventsTest, StartCallBackSuccessAndOrdering, TestSize.Level1)
+{
+    PerfEvents event;
+    event.prepared_ = true;
+    event.pids_ = {getpid()};
+    event.timeOut_ = std::chrono::milliseconds::zero();
+    event.SetStatCallBack(StatCount);
+    int callbackCount = 0;
+    event.SetStartCallBack([&event, &callbackCount]() {
+        ++callbackCount;
+        EXPECT_TRUE(event.startedTracking_.load());
+        EXPECT_TRUE(event.IsTrackRunning());
+        return true;
+    });
+
+    EXPECT_TRUE(event.StartTracking(true));
+    EXPECT_EQ(callbackCount, 1);
+    EXPECT_TRUE(event.StopTracking());
+    event.ReleaseRecordResources();
+}
+
+HWTEST_F(PerfEventsTest, StartCallBackFailureCleanup, TestSize.Level1)
+{
+    PerfEvents event;
+    event.prepared_ = true;
+    event.pids_ = {getpid()};
+    event.timeOut_ = std::chrono::milliseconds::zero();
+    event.eventGroupItem_.emplace_back();
+    event.eventGroupItem_[0].eventItems.emplace_back();
+    event.SetRecordCallBack(RecordCount);
+    int callbackCount = 0;
+    event.SetStartCallBack([&callbackCount]() {
+        ++callbackCount;
+        return false;
+    });
+
+    EXPECT_FALSE(event.StartTracking(true));
+    EXPECT_EQ(callbackCount, 1);
+    EXPECT_FALSE(event.IsTrackRunning());
+    EXPECT_FALSE(event.startedTracking_.load());
+    EXPECT_FALSE(event.readRecordThreadRunning_.load());
+    EXPECT_FALSE(event.readRecordBufThread_.joinable());
+    EXPECT_EQ(event.recordBuf_, nullptr);
+    event.ReleaseRecordResources();
+}
+
+HWTEST_F(PerfEventsTest, StartCallBackDeferredStart, TestSize.Level1)
+{
+    PerfEvents event;
+    event.prepared_ = true;
+    event.pids_ = {getpid()};
+    event.timeOut_ = std::chrono::milliseconds::zero();
+    event.SetStatCallBack(StatCount);
+    int callbackCount = 0;
+    event.SetStartCallBack([&callbackCount]() {
+        ++callbackCount;
+        return true;
+    });
+
+    EXPECT_TRUE(event.StartTracking(false));
+    EXPECT_EQ(callbackCount, 0);
+    EXPECT_TRUE(event.EnableTracking());
+    EXPECT_EQ(callbackCount, 1);
+    EXPECT_TRUE(event.EnableTracking());
+    EXPECT_EQ(callbackCount, 1);
+    EXPECT_TRUE(event.StopTracking());
+    event.ReleaseRecordResources();
+}
+
+HWTEST_F(PerfEventsTest, StartCallBackDeferredFailure, TestSize.Level1)
+{
+    PerfEvents event;
+    event.prepared_ = true;
+    event.pids_ = {getpid()};
+    event.timeOut_ = std::chrono::milliseconds::zero();
+    event.SetStatCallBack(StatCount);
+    int callbackCount = 0;
+    event.SetStartCallBack([&callbackCount]() {
+        ++callbackCount;
+        return false;
+    });
+
+    EXPECT_FALSE(event.EnableTracking());
+    EXPECT_EQ(callbackCount, 1);
+    EXPECT_FALSE(event.startedTracking_.load());
+    EXPECT_FALSE(event.IsTrackRunning());
+    event.ReleaseRecordResources();
+}
 } // namespace HiPerf
 } // namespace Developtools
 } // namespace OHOS

@@ -66,6 +66,7 @@ const std::string BLANK_PRINT = "print blank\n";
 const std::chrono::milliseconds CONTROL_WAITREPY_TIMEOUT = 2000ms;
 const int CONTROL_WAIT_RESPONSE_TIMEOUT = 35000;  // 35s: Timeout for main process wait app restart finish
 constexpr const uint8_t WAIT_TIMEOUT = 40;  // 40s: Timeout for the main process exit
+constexpr auto RESUME_WAIT_FOR_STOPPED_APP = 1s;
 
 constexpr uint64_t MASK_ALIGNED_8 = 7;
 constexpr size_t MAX_DWARF_CALL_CHAIN = 2;
@@ -153,6 +154,7 @@ void SubCommandRecord::DumpOptions() const
     printf(" kernelCallChain:\t%s\n", kernelCallChain_ ? "true" : "false");
     printf(" callChainUserOnly_:\t%s\n", callChainUserOnly_ ? "true" : "false");
     printf(" restart:\t%s\n", restart_ ? "true" : "false");
+    printf(" resumeTarget:\t%s\n", resumeTarget_ ? "true" : "false");
     printf(" verbose:\t%s\n", verboseReport_ ? "true" : "false");
     printf(" excludePerf:\t%d\n", excludeHiperf_);
     printf(" cpuPercent:\t%d\n", cpuPercent_);
@@ -343,6 +345,9 @@ bool SubCommandRecord::GetOptions(std::vector<std::string> &args)
         return false;
     }
     if (!Option::GetOptionValue(args, "--restart", restart_)) {
+        return false;
+    }
+    if (!Option::GetOptionValue(args, "--resume", resumeTarget_)) {
         return false;
     }
     std::vector<std::string> callStackType = {};
@@ -579,6 +584,9 @@ bool SubCommandRecord::CheckOptions()
         return false;
     }
     if (!ParseControlCmd(controlCmd_)) {
+        return false;
+    }
+    if (!CheckResumeOption()) {
         return false;
     }
     if (!CheckTargetProcessOptions()) {
@@ -867,6 +875,85 @@ bool SubCommandRecord::IsAppRunning()
     return true;
 }
 
+bool SubCommandRecord::CheckResumeOption()
+{
+    if (!resumeTarget_) {
+        return true;
+    }
+    if (targetSystemWide_) {
+        printf("--resume option is conflict with -a, please check usage\n");
+        return false;
+    }
+    if (!selectTids_.empty()) {
+        printf("--resume option is conflict with -t, please check usage\n");
+        return false;
+    }
+    if (!controlCmd_.empty() && controlCmd_ != CONTROL_CMD_PREPARE) {
+        printf("--resume only supports --control prepare, other control commands are not supported\n");
+        return false;
+    }
+    if (clientPipeInput_ != -1 || clientPipeOutput_ != -1) {
+        printf("--resume option is conflict with --pipe_input/--pipe_output, please check usage\n");
+        return false;
+    }
+    if (backtrack_) {
+        printf("--resume option is conflict with --backtrack, please check usage\n");
+        return false;
+    }
+    if (dataSizeLimit_ > 0) {
+        printf("--resume option is conflict with --data-limit, please check usage\n");
+        return false;
+    }
+    if (!trackedCommand_.empty()) {
+        printf("--resume option is conflict with tracked command, please check usage\n");
+        return false;
+    }
+    if (appPackage_.empty() && selectPids_.empty()) {
+        printf("--resume option must be used with -p or --app, please check usage\n");
+        return false;
+    }
+    return true;
+}
+
+bool SubCommandRecord::ResumeTargetProcess()
+{
+    // originalPids_ holds the target processes, selectPids_ also contains their threads.
+    const std::vector<pid_t> &pids = originalPids_.empty() ? selectPids_ : originalPids_;
+    if (pids.empty()) {
+        HIPERF_HILOGE(MODULE_DEFAULT, "[ResumeTargetProcess] no target process to resume");
+        printf("no target process to resume.\n");
+        return false;
+    }
+    if (resumeTarget_) {
+        printf("wait 1s for target process to enter SIGSTOP state\n");
+        std::this_thread::sleep_for(RESUME_WAIT_FOR_STOPPED_APP);
+        printf("send SIGCONT to target process\n");
+    }
+    bool success = true;
+    size_t resumedCount = 0;
+    int lastError = 0;
+    for (pid_t pid : pids) {
+        if (kill(pid, SIGCONT) != 0) {
+            lastError = errno;
+            HIPERF_HILOGE(MODULE_DEFAULT,
+                "[ResumeTargetProcess] failed to send SIGCONT to %{public}d: %{public}d", pid, lastError);
+            success = false;
+        } else {
+            ++resumedCount;
+            HIPERF_HILOGI(MODULE_DEFAULT, "[ResumeTargetProcess] send SIGCONT to %{public}d success", pid);
+        }
+    }
+    if (success) {
+        printf("Target process resumed.\n");
+    } else {
+        char errInfo[ERRINFOLEN] = {0};
+        strerror_r(lastError, errInfo, ERRINFOLEN);
+        printf("failed to resume the target process, resumed %zu process(es), last error: %d (%s)\n",
+            resumedCount, lastError, errInfo);
+    }
+    return success;
+}
+
 bool SubCommandRecord::ParseDataLimitOption(const std::string &str)
 {
     uint unit = 1;
@@ -1087,6 +1174,9 @@ bool SubCommandRecord::PreparePerfEvent()
         return this->ProcessRecord(record);
     };
     perfEvents_.SetRecordCallBack(processRecord);
+    if (resumeTarget_) {
+        perfEvents_.SetStartCallBack([this]() -> bool { return this->ResumeTargetProcess(); });
+    }
 
     CHECK_TRUE(HandleArmSpeEvent(), false, 1, "HandleArmSpeEvent failed");
 
@@ -1431,7 +1521,7 @@ void SubCommandRecord::InitControlCommandHandlerMap()
 {
     controlCommandHandlerMap_.clear();
     controlCommandHandlerMap_.emplace(HiperfClient::REPLY_START, ControlCommandHandler{
-        std::bind(&PerfEvents::EnableTracking, &perfEvents_)
+        std::bind(&PerfEvents::EnableTracking, &perfEvents_, true)
     });
 
     controlCommandHandlerMap_.emplace(HiperfClient::REPLY_CHECK, ControlCommandHandler{
@@ -1733,7 +1823,7 @@ HiperfError SubCommandRecord::CheckTargetAndApp()
             ChildResponseToMain(false);
             CloseClientThread();
         }
-        return controlCmd_.empty() ? HiperfError::NO_ERR : HiperfError::CHECK_OPTION_PID_FAIL;
+        return (controlCmd_.empty() && !resumeTarget_) ? HiperfError::NO_ERR : HiperfError::CHECK_OPTION_PID_FAIL;
     }
     HIPERF_HILOGI(MODULE_DEFAULT, "[CheckTargetAndApp] CheckTargetPids success");
 
@@ -1833,11 +1923,21 @@ HiperfError SubCommandRecord::StartSamplingAndFile()
     HIPERF_HILOGI(MODULE_DEFAULT, "[StartSamplingAndFile] SubCommandRecord StartTracking");
     // if mmap record size has been larger than limit, dont start sampling.
     if (!isDataSizeLimitStop_) {
+        HiperfError startError = HiperfError::NO_ERR;
         if (restart_ && controlCmd_ == CONTROL_CMD_PREPARE) {
-            RETURN_IF(!perfEvents_.StartTracking(isFifoServer_), HiperfError::PREPARE_START_TRACKING_FAIL);
+            if (!perfEvents_.StartTracking(isFifoServer_)) {
+                startError = HiperfError::PREPARE_START_TRACKING_FAIL;
+            }
         } else {
-            RETURN_IF(!perfEvents_.StartTracking((!isFifoServer_) && (clientPipeInput_ == -1)),
-                      HiperfError::START_TRACKING_FAIL);
+            if (!perfEvents_.StartTracking((!isFifoServer_) && (clientPipeInput_ == -1))) {
+                startError = HiperfError::START_TRACKING_FAIL;
+            }
+        }
+        if (startError != HiperfError::NO_ERR) {
+            perfEvents_.ReleaseRecordResources();
+            fileWriter_.reset();
+            RecoverSavedCmdlinesSize();
+            return startError;
         }
     }
     HIPERF_HILOGI(MODULE_DEFAULT, "[StartSamplingAndFile] perfEvents tracking finish");
